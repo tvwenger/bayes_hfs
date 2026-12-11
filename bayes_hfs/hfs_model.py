@@ -7,7 +7,7 @@ Trey V. Wenger; tvwenger@gmail.com
 This code is licensed under MIT license (see LICENSE for details)
 """
 
-from typing import Iterable, Optional
+from typing import Iterable
 
 import numpy as np
 import pymc as pm
@@ -75,10 +75,9 @@ class HFSModel(BaseModel):
                 "log10_Tex_CTEX": r"$\log_{10} T_{\rm ex, CTEX}$ (K)",
                 "Tex": r"$T_{\rm ex}$ (K)",
                 "CTEX_sigma": r"$\sigma_{\rm CTEX}$",
-                "tau": r"$\tau$",
-                "tau_total": r"$\tau_{\rm tot}$",
-                "TR": r"$T_R$ (K)",
-                "fwhm_L": r"$\Delta V_L$ (km s$^{-1}$)",
+                "tau": r"$\tau$ (MHz)",
+                "tau_total": r"$\tau_{\rm tot}$ (MHz)",
+                "TR_tau": r"$T_R \tau$ (K MHz)",
             }
         )
         for key in self.data.keys():
@@ -86,16 +85,12 @@ class HFSModel(BaseModel):
 
     def add_priors(
         self,
-        prior_log10_Ntot: Iterable[float] = [13.5, 0.25],
+        prior_log10_Ntot: Iterable[float] = [14.0, 0.5],
         prior_fwhm2: float = 1.0,
         prior_velocity: Iterable[float] = [-10.0, 10.0],
         prior_log10_Tex_CTEX: Iterable[float] = [0.75, 0.1],
         assume_CTEX: bool = True,
-        prior_CTEX_sigma: float = 1.0,
-        clip_weights: Optional[float] = 1.0e-9,
-        clip_tau: Optional[float] = -10.0,
-        prior_fwhm_L: Optional[float] = None,
-        prior_noise: Optional[dict[str, float]] = None,
+        prior_CTEX_sigma: float = 0.1,
         **kwargs,
     ):
         """Add priors and deterministics to the model
@@ -125,20 +120,6 @@ class HFSModel(BaseModel):
             log_odds ~ Normal(mu=0, sigma=1)
             stat_weights ~ softmax(CTEX_stat_weights + CTEX_sigma/sqrt(len(states)) * log_odds)
             where CTEX_stat_weights are derived from Tex.
-        clip_weights : Optional[float], optional
-            Clip weights between [clip, 1.0-clip], by default 1.0e-9
-        clip_tau : Optional[float], optional
-            Clip masers by truncating optical depths below this value, by default -10.0
-        prior_fwhm_L : Optional[float], optional
-            Prior distribution on the pseudo-Voight Lorentzian profile line width (km/s),
-            by default None, where
-            fwhm_L ~ HalfNormal(sigma=prior_fwhm_L)
-            If None, the line profile is assumed Gaussian.
-        prior_noise : Optional[dict[str, float]], optional
-            Prior distribution on spectral rms, by default None.
-            If None, the noise is set by the the supplied data noise properties. Otherwise, keys
-            are dataset names and values set the prior distribution, where
-            noise ~ HalfNormal(sigma=prior)
         **kwargs : Additional keyword arguments passed to `add_baseline_priors`
         """
 
@@ -227,14 +208,12 @@ class HFSModel(BaseModel):
                     pt.special.softmax(
                         pt.log(CTEX_weights)
                         + CTEX_sigma[:, None]
-                        / np.sqrt(len(self.mol_data["states"]))
-                        * CTEX_log_odds
+                        / np.sqrt(len(self.mol_data["states"]["state"]))
+                        * CTEX_log_odds,
+                        axis=1,
                     ),
                     dims=["cloud", "state"],
                 )
-                # Prevent weights=0
-                weights = pt.clip(weights, clip_weights, 1.0 - clip_weights)
-                weights = weights / pt.sum(weights, axis=1, keepdims=True)
 
                 # State column densities (cm-2; shape: clouds, states)
                 N_state = Ntot[:, None] * weights
@@ -257,46 +236,31 @@ class HFSModel(BaseModel):
                     dims=["transition", "cloud"],
                 )
 
-            # Optical depth (shape: transitions, clouds)
+            # Optical depth (MHz; shape: transitions, clouds)
             tau = pm.Deterministic(
                 "tau",
-                pt.clip(
-                    physics.calc_optical_depth(
-                        self.mol_data["freq"][:, None],
-                        self.mol_data["Gl"][:, None],
-                        self.mol_data["Gu"][:, None],
-                        Nl,
-                        Nu,
-                        self.mol_data["Aul"][:, None],
-                        1.0,  # integrated line profile
-                    ),
-                    clip_tau,
-                    pt.inf,
+                physics.calc_optical_depth(
+                    self.mol_data["freq"][:, None],
+                    self.mol_data["Gl"][:, None],
+                    self.mol_data["Gu"][:, None],
+                    Nl,
+                    Nu,
+                    self.mol_data["Aul"][:, None],
                 ),
                 dims=["transition", "cloud"],
             )
 
-            # Total optical depth (shape: clouds)
+            # Total optical depth (MHz; shape: clouds)
             _ = pm.Deterministic("tau_total", pt.sum(tau, axis=0), dims="cloud")
 
-            # Radiation temperature (K; shape: transitions, clouds)
+            # Radiation temperature x optical depth (K MHz; shape: transitions, clouds)
             _ = pm.Deterministic(
-                "TR",
-                physics.calc_TR(self.mol_data["freq"][:, None], boltz_factor),
+                "TR_tau",
+                physics.calc_TR_tau(
+                    self.mol_data["freq"][:, None], Nu, self.mol_data["Aul"][:, None]
+                ),
                 dims=["transition", "cloud"],
             )
-
-            # Pseudo-Voigt profile latent variable (km/s)
-            if prior_fwhm_L is not None:
-                fwhm_L_norm = pm.HalfNormal("fwhm_L_norm", sigma=1.0, dims="cloud")
-                _ = pm.Deterministic("fwhm_L", prior_fwhm_L * fwhm_L_norm, dims="cloud")
-            else:
-                _ = pm.Data("fwhm_L", np.zeros(self.n_clouds), dims="cloud")
-
-            # Spectral rms (K)
-            if prior_noise is not None:
-                for key in prior_noise.keys():
-                    _ = pm.HalfNormal(f"noise_{key}", sigma=prior_noise[key])
 
     def add_likelihood(self):
         """Add likelihood to the model. SpecData key must be "observation"."""
@@ -305,14 +269,12 @@ class HFSModel(BaseModel):
 
         # Predict all spectra
         for label, dataset in self.data.items():
-            # Optical depth spectra (shape: spectral, transitions, clouds)
-            tau_spectra = physics.predict_tau_spectra(
+            # Line profile spectra (MHz-1; shape: spectral, transitions, clouds)
+            line_profile = physics.calc_line_profile(
                 self.mol_data,
                 dataset.spectral,
-                self.model["tau"],
                 self.model["velocity"],
                 pt.sqrt(self.model["fwhm2"]),
-                self.model["fwhm_L"],
             )
 
             # Radiative transfer (shape: spectral)
@@ -321,8 +283,8 @@ class HFSModel(BaseModel):
                 / self.Feff
                 * physics.radiative_transfer(
                     dataset.spectral,
-                    tau_spectra,
-                    self.model["TR"],
+                    self.model["tau"][None, :, :] * line_profile,
+                    self.model["TR_tau"][None, :, :] * line_profile,
                     self.bg_temp,
                 )
             )
@@ -336,19 +298,11 @@ class HFSModel(BaseModel):
                     # Evaluate likelihood
                     like = pm.Normal.dist(
                         mu=predicted,
-                        sigma=(
-                            self.model[f"noise_{label}"]
-                            if f"noise_{label}" in self.model
-                            else dataset.noise
-                        ),
+                        sigma=dataset.noise,
                     )
                     ripples_like = pm.Normal.dist(
                         mu=predicted_ripples,
-                        sigma=(
-                            self.model[f"noise_{label}"]
-                            if f"noise_{label}" in self.model
-                            else dataset.noise
-                        ),
+                        sigma=dataset.noise,
                     )
                     _ = pm.Mixture(
                         label,
@@ -361,10 +315,6 @@ class HFSModel(BaseModel):
                     _ = pm.Normal(
                         label,
                         mu=predicted,
-                        sigma=(
-                            self.model[f"noise_{label}"]
-                            if f"noise_{label}" in self.model
-                            else dataset.noise
-                        ),
+                        sigma=dataset.noise,
                         observed=dataset.brightness,
                     )

@@ -14,6 +14,8 @@ import pytensor.tensor as pt
 
 import astropy.constants as c
 
+from bayes_hfs.utils import calc_one_minus_exp_over_x
+
 _H_K_B_K_MHz = (c.h / c.k_B).to("K MHz-1").value  # h/k_B
 _C_KMS = c.c.to("km/s").value
 _C_CM_MHZ = c.c.to("cm MHz").value
@@ -39,26 +41,6 @@ def gaussian(x: float, center: float, fwhm: float) -> float:
     return pt.exp(-4.0 * np.log(2.0) * (x - center) ** 2.0 / fwhm**2.0) * pt.sqrt(
         4.0 * np.log(2.0) / (np.pi * fwhm**2.0)
     )
-
-
-def lorentzian(x: float, center: float, fwhm: float) -> float:
-    """Evaluate a normalized Lorentzian function
-
-    Parameters
-    ----------
-    x : float
-        Position at which to evaluate
-    center : float
-        Centroid
-    fwhm : float
-        FWHM
-
-    Returns
-    -------
-    float
-        Lorentzian evaluated at x
-    """
-    return fwhm / (2.0 * np.pi) / ((x - center) ** 2.0 + (fwhm / 2.0) ** 2.0)
 
 
 def calc_frequency(freq: float, velocity: float) -> float:
@@ -154,57 +136,6 @@ def calc_Tex(freq: float, boltz_factor: float) -> float:
     return -_H_K_B_K_MHz * freq / pt.log(boltz_factor)
 
 
-def calc_pseudo_voigt(
-    freq_axis: Iterable[float],
-    frequency: Iterable[float],
-    fwhm: Iterable[float],
-    fwhm_L: Iterable[float],
-) -> Iterable[float]:
-    """Evaluate a pseudo Voight profile in order to aid in posterior exploration
-    of the parameter space. This parameterization includes a latent variable fwhm_L, which
-    can be conditioned on zero to analyze the posterior. We also consider the spectral
-    channelization. We do not perform a full boxcar convolution, rather
-    we approximate the convolution by assuming an equivalent FWHM for the
-    boxcar kernel of 4 ln(2) / pi * channel_width ~= 0.88 * channel_width
-
-    Parameters
-    ----------
-    freq_axis : Iterable[float]
-        Observed frequency axis (MHz length S)
-    frequency : Iterable[float]
-        Cloud center frequency (MHz length C x N)
-    fwhm : Iterable[float]
-        Cloud FWHM line widths (MHz length C x N)
-    fwhm_L : Iterable[float]
-        Latent pseudo-Voigt profile Lorentzian FWHM (MHz length C x N)
-
-    Returns
-    -------
-    Iterable[float]
-        Line profile (MHz-1; shape S x C x N)
-    """
-    channel_size = pt.abs(freq_axis[1] - freq_axis[0])
-    channel_fwhm = 4.0 * np.log(2.0) * channel_size / np.pi
-    fwhm_conv = pt.sqrt(fwhm**2.0 + channel_fwhm**2.0 + fwhm_L**2.0)
-    fwhm_L_frac = fwhm_L / fwhm_conv
-    eta = (
-        1.36603 * fwhm_L_frac - 0.47719 * fwhm_L_frac**2.0 + 0.11116 * fwhm_L_frac**3.0
-    )
-
-    # gaussian component
-    gauss_part = gaussian(
-        freq_axis[:, None, None], frequency[None, :, :], fwhm_conv[None, :, :]
-    )
-
-    # lorentzian component
-    lorentz_part = lorentzian(
-        freq_axis[:, None, None], frequency[None, :, :], fwhm_conv[None, :, :]
-    )
-
-    # linear combination
-    return eta * lorentz_part + (1.0 - eta) * gauss_part
-
-
 def calc_optical_depth(
     freq: float,
     gl: float,
@@ -212,7 +143,6 @@ def calc_optical_depth(
     Nl: float,
     Nu: float,
     Aul: float,
-    line_profile: float,
 ) -> float:
     """Evaluate the total optical depth assuming a homogeneous medium. This
     is the integral of the absorption coefficient (Condon & Ransom eq. 7.55)
@@ -231,54 +161,61 @@ def calc_optical_depth(
         Upper state column density (cm-2)
     Aul : float
         Einstein A coefficient (s-1)
-    line_profile : float
-        Line profile (MHz-1). Pass 1.0 to get the integrated optical depth.
 
     Returns
     -------
     float
-        Total optical depth
+        Total optical depth (MHz)
     """
     return (
         _C_CM_MHZ**2.0  # cm2 MHz2
         / (8.0 * np.pi * freq**2.0)  # MHz-2
         * (Nl * gu / gl - Nu)  # cm-2
         * (Aul / 1.0e6)  # MHz
-        * line_profile  # MHz-1
     )
 
 
-def calc_TR(freq: float, boltz_factor: float) -> float:
-    """Evaluate the radiation temperature (AKA Rayleigh-Jeans equivalent temperature,
-    AKA brightness temperature). Note that we do not assume the R-J limit here.
+def calc_TR_tau(freq: float, Nu: float, Aul: float) -> float:
+    """Evaluate the product of the radiation temperature and the optical depth,
+    TR * tau = (h*freq/k) * c^2 / (8*pi*freq^2) * Nu * Aul * line_profile.
+    Unlike TR and tau separately, this product is finite and smooth for any level
+    populations, including population inversions (tau < 0, masers) and the limit
+    Nu*gl/(Nl*gu) -> 1 where TR and Tex diverge and tau -> 0.
 
     Parameters
     ----------
     freq : float
-        frequency (MHz)
-    boltz_factor : float
-        Boltzmann factor
+        Transition frequency (MHz)
+    Nu : float
+        Upper state column density (cm-2)
+    Aul : float
+        Einstein A coefficient (s-1)
 
     Returns
     -------
     float
-        Radiation temperature (AKA brightness temperature, K)
+        TR * tau (K MHz)
     """
-    denom_factor = pt.switch(
-        pt.eq(boltz_factor, 1.0), 0.0, 1.0 / (1.0 / boltz_factor - 1.0)
+    return (
+        _H_K_B_K_MHz
+        * freq
+        * _C_CM_MHZ**2.0
+        / (8.0 * np.pi * freq**2.0)
+        * Nu
+        * (Aul / 1.0e6)
     )
-    return _H_K_B_K_MHz * freq * denom_factor
 
 
-def predict_tau_spectra(
+def calc_line_profile(
     mol_data: dict,
     freq_axis: Iterable[float],
-    tau: Iterable[float],
     velocity: Iterable[float],
     fwhm: Iterable[float],
-    fwhm_L: float,
 ) -> Iterable[float]:
-    """Predict the optical depth spectra from model parameters.
+    """Evaluate a Gaussian line profile with consideration for the spectral
+    channelization. We do not perform a full boxcar convolution, rather
+    we approximate the convolution by assuming an equivalent FWHM for the
+    boxcar kernel of 4 ln(2) / pi * channel_width ~= 0.88 * channel_width
 
     Parameters
     ----------
@@ -287,40 +224,36 @@ def predict_tau_spectra(
         mol_data['freq'] contains C-length array of transition frequencies
     freq_axis : Iterable[float]
         Observed frequency axis (MHz length S)
-    tau : Iterable[float]
-        Total optical depth of each transition (shape C x N)
     velocity : Iterable[float]
         Velocity (km s-1) (length N)
     fwhm : Iterable[float]
         FWHM line width (km s-1) (length N)
-    fwhm_L : float
-        Latent pseudo-Voigt profile Lorentzian FWHM (km s-1)
 
     Returns
     -------
     Iterable[float]
-        Predicted optical depth spectra (shape S x C x N)
+        Line profile spectra (MHz-1, shape S x C x N)
     """
+
     # Frequency (MHz; shape: transitions, clouds)
     frequency = calc_frequency(mol_data["freq"][:, None], velocity[None, :])
 
     # Total FWHM line width in frequency units (MHz; shape: transitions, clouds)
     fwhm_freq = calc_fwhm_freq(mol_data["freq"][:, None], fwhm[None, :])
 
-    # Latent Lorentzian FWHM line width in frequency units (MHz; shape: transitions, clouds)
-    fwhm_L_freq = calc_fwhm_freq(mol_data["freq"][:, None], fwhm_L[None, :])
-
     # Line profile (MHz-1; shape: spectral, transitions, clouds)
-    line_profile = calc_pseudo_voigt(freq_axis, frequency, fwhm_freq, fwhm_L_freq)
-
-    # Optical depth  (shape: spectral, transitions, clouds)
-    return tau[None, :, :] * line_profile
+    channel_size = pt.abs(freq_axis[1] - freq_axis[0])
+    channel_fwhm = 4.0 * np.log(2.0) * channel_size / np.pi
+    fwhm_conv = pt.sqrt(fwhm_freq**2.0 + channel_fwhm**2.0)
+    return gaussian(
+        freq_axis[:, None, None], frequency[None, :, :], fwhm_conv[None, :, :]
+    )
 
 
 def radiative_transfer(
     freq_axis: Iterable[float],
-    tau: Iterable[float],
-    TR: Iterable[float],
+    tau_spectra: Iterable[float],
+    TR_tau_spectra: Iterable[float],
     bg_temp: float,
 ) -> Iterable[float]:
     """Evaluate the radiative transfer to predict the emission spectrum. The emission
@@ -335,8 +268,8 @@ def radiative_transfer(
         Frequency axis (MHz) (length S)
     tau : Iterable[float]
         Optical depth spectra (shape S x C x N)
-    TR : Iterable[float]
-        Radiation temperature; shape: C x N)
+    TR_tau : Iterable[float]
+        Radiation temperature x optical depth spectra (shape S x C x N)
     bg_temp : float
         Assumed background temperature
 
@@ -347,10 +280,10 @@ def radiative_transfer(
         (AKA brightness temperature) spectrum (K) (length S)
     """
     # nothing between us and the first cloud (shape S, 1)
-    front_tau = pt.zeros_like(tau[:, 0, 0:1])
+    front_tau = pt.zeros_like(tau_spectra[:, 0, 0:1])
 
     # sum over transitions (shape S, N)
-    sum_tau_cloud = tau.sum(axis=1)
+    sum_tau_cloud = tau_spectra.sum(axis=1)
 
     # cumulative sum over clouds, append front tau (shape S, N)
     # This is the total optical depth between us and cloud N
@@ -366,7 +299,7 @@ def radiative_transfer(
     TR_bg_attenuated = TR_bg * pt.exp(-total_tau)
 
     # Emission of each cloud, summed over transitions (shape S x N)
-    TR_clouds = pt.sum(TR[None, :, :] * (1.0 - pt.exp(-tau)), axis=1)
+    TR_clouds = pt.sum(TR_tau_spectra * calc_one_minus_exp_over_x(tau_spectra), axis=1)
 
     # Attenuation by foreground clouds (shape S x N)
     # [TB(N=0), TB(N=1)*exp(-tau(N=0)), TB(N=2)*exp(-tau(N=0)-tau(N=1)), ...]
