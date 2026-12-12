@@ -13,6 +13,7 @@ This replaces a similar model tuned for CN and $^{13}$CN hyperfine spectroscopy 
 
 - [Installation](#installation)
   - [Basic Installation](#basic-installation)
+  - [Development Installation](#development-installation)
 - [Notes on Physics \& Radiative Transfer](#notes-on-physics--radiative-transfer)
 - [Models](#models)
   - [Model Notes](#model-notes)
@@ -29,10 +30,38 @@ This replaces a similar model tuned for CN and $^{13}$CN hyperfine spectroscopy 
 
 Install with `pip` in a `conda` virtual environment:
 ```
-conda create --name bayes_hfs -c conda-forge "pymc<6" pip
-conda activate bayes_hfs
+mamba create -n bayes_hfs -c conda-forge "python=3.14" "pymc>=6" "rust>=1.89" graphviz pip
+mamba activate bayes_hfs
+pip install "nutpie @ git+https://github.com/tvwenger/nutpie.git@ae0b842da4d3aee8b840b76c30a722688a096e17"
 pip install bayes_hfs
 ```
+
+`bayes_hfs` is built on [`bayes_spec`](https://github.com/tvwenger/bayes_spec), which uses features of [`nutpie`](https://github.com/pymc-devs/nutpie) that are not yet released, so `nutpie` must be built from source. This requires the Rust toolchain (installed above), a C/C++ compiler, `clang`/`libclang`, and `cmake`. Install the latter with your system package manager:
+- Debian/Ubuntu: `sudo apt install build-essential clang libclang-dev cmake`
+- macOS: `xcode-select --install` (compilers and `libclang`) and `brew install cmake`
+
+The build takes several minutes. If it fails with `Unable to find libclang`, set `LIBCLANG_PATH` to the directory that contains `libclang` (e.g., `export LIBCLANG_PATH=/usr/lib/llvm-18/lib`) and try again. Once a new version of `nutpie` is released, the `pip install nutpie` step will no longer be necessary. The `graphviz` package provides the Graphviz programs used to visualize models with `model.graph()`.
+
+`bayes_hfs` requires Python 3.12 or later and `bayes_spec` version 2 or later, which requires `pymc` version 6 or later and `arviz` version 1.1 or later. Posterior samples (e.g., `model.trace`) are [`xarray.DataTree`](https://docs.xarray.dev/en/stable/user-guide/hierarchical-data.html) objects. If you need the older `pymc` 5 / `arviz` 0.x stack, install `bayes_hfs<2`.
+
+## Development Installation
+
+Alternatively, download and unpack the [latest release](https://github.com/tvwenger/bayes_hfs/releases/latest), or [fork the repository](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/fork-a-repo) and contribute to the development of `bayes_hfs`!
+
+Install in a `conda` virtual environment:
+```
+cd /path/to/bayes_hfs
+mamba env create -f environment.yml
+mamba activate bayes_hfs-dev
+# or, if you would like to use CUDA (nvidia GPU) samplers:
+# mamba env create -f environment-cuda.yml
+# mamba activate bayes_hfs-dev-cuda
+# build nutpie from source (takes several minutes)
+pip install -r requirements-dev.txt
+pip install -e .
+```
+
+`environment.yml` includes the Rust toolchain needed to build `nutpie` from source. You also need a C/C++ compiler, `clang`/`libclang`, and `cmake` from your system package manager (see [Basic Installation](#basic-installation)).
 
 # Notes on Physics & Radiative Transfer
 
