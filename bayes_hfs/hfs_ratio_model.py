@@ -7,7 +7,7 @@ Trey V. Wenger; tvwenger@gmail.com
 This code is licensed under MIT license (see LICENSE for details)
 """
 
-from typing import Iterable, Optional
+from typing import Iterable
 
 import numpy as np
 import pymc as pm
@@ -96,18 +96,29 @@ class HFSRatioModel(BaseModel):
                 f"Tex_{self.mol1}": r"$T_{\rm ex, " + f"{self.mol1}" + r"}$ (K)",
                 f"Tex_{self.mol2}": r"$T_{\rm ex, " + f"{self.mol2}" + r"}$ (K)",
                 "CTEX_sigma": r"$\sigma_{\rm CTEX}$",
-                f"tau_{self.mol1}": r"$\tau_{\rm " + f"{self.mol1}" + r"$",
-                f"tau_{self.mol2}": r"$\tau_{\rm " + f"{self.mol2}" + r"$",
-                f"tau_total_{self.mol1}": r"$\tau_{\rm tot, " + f"{self.mol1}" + r"}$",
-                f"tau_total_{self.mol2}": r"$\tau_{\rm tot, " + f"{self.mol2}" + r"}$",
-                f"TR_{self.mol1}": r"$T_{R, \rm " + f"{self.mol1}" + r"$ (K)",
-                f"TR_{self.mol2}": r"$T_{R, \rm " + f"{self.mol2}" + r"$ (K)",
+                f"tau_{self.mol1}": r"$\tau_{\rm " + f"{self.mol1}" + r"$ (MHz)",
+                f"tau_{self.mol2}": r"$\tau_{\rm " + f"{self.mol2}" + r"$ (MHz)",
+                f"tau_total_{self.mol1}": r"$\tau_{\rm tot, "
+                + f"{self.mol1}"
+                + r"}$ (MHz)",
+                f"tau_total_{self.mol2}": r"$\tau_{\rm tot, "
+                + f"{self.mol2}"
+                + r"}$ (MHz)",
+                f"TR_tau_{self.mol1}": r"$T_{R, \rm "
+                + f"{self.mol1}"
+                + r"} \tau_{\rm "
+                + f"{self.mol1}"
+                + r"}$ (K MHz)",
+                f"TR_tau_{self.mol2}": r"$T_{R, \rm "
+                + f"{self.mol2}"
+                + r"} \tau_{\rm "
+                + f"{self.mol2}"
+                + r"}$ (K MHz)",
                 "ratio": r"$N_{\rm tot, "
                 + f"{self.mol2}"
                 + r"}/N_{\rm tot, "
                 + f"{self.mol1}"
                 + r"}$",
-                "fwhm_L": r"$\Delta V_L$ (km s$^{-1}$)",
             }
         )
         for key in self.data.keys():
@@ -115,18 +126,14 @@ class HFSRatioModel(BaseModel):
 
     def add_priors(
         self,
-        prior_log10_Ntot1: Iterable[float] = [13.5, 0.5],
+        prior_log10_Ntot1: Iterable[float] = [14.0, 0.5],
         prior_ratio: float = 0.1,
         prior_fwhm2: float = 1.0,
         prior_velocity: Iterable[float] = [-10.0, 10.0],
-        prior_log10_Tex_CTEX: Iterable[float] = [0.75, 0.25],
+        prior_log10_Tex_CTEX: Iterable[float] = [1.0, 0.5],
         assume_CTEX1: bool = True,
         assume_CTEX2: bool = True,
-        prior_CTEX_sigma: float = 1.0,
-        clip_weights: Optional[float] = 1.0e-9,
-        clip_tau: Optional[float] = -10.0,
-        prior_fwhm_L: Optional[float] = None,
-        prior_noise: Optional[dict[str, float]] = None,
+        prior_CTEX_sigma: float = 0.1,
         **kwargs,
     ):
         """Add priors and deterministics to the model
@@ -161,20 +168,6 @@ class HFSRatioModel(BaseModel):
             log_odds ~ Normal(mu=0, sigma=1)
             stat_weights ~ softmax(CTEX_stat_weights + CTEX_sigma/sqrt(len(states)) * log_odds)
             where CTEX_stat_weights are derived from Tex.
-        clip_weights : Optional[float], optional
-            Clip weights between [clip, 1.0-clip], by default 1.0e-9
-        clip_tau : Optional[float], optional
-            Clip masers by truncating optical depths below this value, by default -10.0
-        prior_fwhm_L : Optional[float], optional
-            Prior distribution on the pseudo-Voight Lorentzian profile line width (km/s),
-            by default None, where
-            fwhm_L ~ HalfNormal(sigma=prior_fwhm_L)
-            If None, the line profile is assumed Gaussian.
-        prior_noise : Optional[dict[str, float]], optional
-            Prior distribution on spectral rms, by default None.
-            If None, the noise is set by the the supplied data noise properties. Otherwise, keys
-            are dataset names and values set the prior distribution, where
-            noise ~ HalfNormal(sigma=prior)
         **kwargs : Additional keyword arguments passed to `add_baseline_priors`
 
         """
@@ -201,13 +194,6 @@ class HFSRatioModel(BaseModel):
             # FWHM^2 (km2 s-2; shape: clouds)
             fwhm2_norm = pm.ChiSquared("fwhm2_norm", nu=1, dims="cloud")
             _ = pm.Deterministic("fwhm2", prior_fwhm2 * fwhm2_norm, dims="cloud")
-
-            # Pseudo-Voigt profile latent variable (km/s)
-            if prior_fwhm_L is not None:
-                fwhm_L_norm = pm.HalfNormal("fwhm_L_norm", sigma=1.0, dims="cloud")
-                _ = pm.Deterministic("fwhm_L", prior_fwhm_L * fwhm_L_norm, dims="cloud")
-            else:
-                _ = pm.Data("fwhm_L", np.zeros(self.n_clouds), dims="cloud")
 
             # Velocity (km/s; shape: clouds)
             velocity_norm = pm.Beta("velocity_norm", alpha=2.0, beta=2.0, dims="cloud")
@@ -294,15 +280,11 @@ class HFSRatioModel(BaseModel):
                     pt.special.softmax(
                         pt.log(CTEX_weights_mol1)
                         + CTEX_sigma[:, None]
-                        / np.sqrt(len(self.mol1_data["states"]))
-                        * CTEX_log_odds_mol1
+                        / np.sqrt(len(self.mol1_data["states"]["state"]))
+                        * CTEX_log_odds_mol1,
+                        axis=1,
                     ),
                     dims=["cloud", f"state_{self.mol1}"],
-                )
-                # Prevent weights=0
-                weights_mol1 = pt.clip(weights_mol1, clip_weights, 1.0 - clip_weights)
-                weights_mol1 = weights_mol1 / pt.sum(
-                    weights_mol1, axis=1, keepdims=True
                 )
 
                 # State column densities (cm-2; shape: clouds, states)
@@ -318,9 +300,19 @@ class HFSRatioModel(BaseModel):
 
                 # Boltzmann factor (shape: transition, cloud)
                 boltz_factor_mol1 = (
-                    Nu_mol1
+                    pt.stack(
+                        [weights_mol1[:, idx] for idx in self.mol1_data["state_u_idx"]]
+                    )
                     * self.mol1_data["Gl"][:, None]
-                    / (Nl_mol1 * self.mol1_data["Gu"][:, None])
+                    / (
+                        pt.stack(
+                            [
+                                weights_mol1[:, idx]
+                                for idx in self.mol1_data["state_l_idx"]
+                            ]
+                        )
+                        * self.mol1_data["Gu"][:, None]
+                    )
                 )
 
                 # Excitation temperature (shape: transition, cloud)
@@ -335,18 +327,13 @@ class HFSRatioModel(BaseModel):
             # Optical depth (shape: transitions, clouds)
             tau_mol1 = pm.Deterministic(
                 f"tau_{self.mol1}",
-                pt.clip(
-                    physics.calc_optical_depth(
-                        self.mol1_data["freq"][:, None],
-                        self.mol1_data["Gl"][:, None],
-                        self.mol1_data["Gu"][:, None],
-                        Nl_mol1,
-                        Nu_mol1,
-                        self.mol1_data["Aul"][:, None],
-                        1.0,  # integrated line profile
-                    ),
-                    clip_tau,
-                    pt.inf,
+                physics.calc_optical_depth(
+                    self.mol1_data["freq"][:, None],
+                    self.mol1_data["Gl"][:, None],
+                    self.mol1_data["Gu"][:, None],
+                    Nl_mol1,
+                    Nu_mol1,
+                    self.mol1_data["Aul"][:, None],
                 ),
                 dims=[f"transition_{self.mol1}", "cloud"],
             )
@@ -356,11 +343,14 @@ class HFSRatioModel(BaseModel):
                 f"tau_total_{self.mol1}", pt.sum(tau_mol1, axis=0), dims="cloud"
             )
 
-            # Radiation temperature (K; shape: transitions, clouds)
-            # catch masers
+            # Radiation temperature x optical depth (K; shape: transitions, clouds)
             _ = pm.Deterministic(
-                f"TR_{self.mol1}",
-                physics.calc_TR(self.mol1_data["freq"][:, None], boltz_factor_mol1),
+                f"TR_tau_{self.mol1}",
+                physics.calc_TR_tau(
+                    self.mol1_data["freq"][:, None],
+                    Nu_mol1,
+                    self.mol1_data["Aul"][:, None],
+                ),
                 dims=[f"transition_{self.mol1}", "cloud"],
             )
 
@@ -415,15 +405,11 @@ class HFSRatioModel(BaseModel):
                     pt.special.softmax(
                         pt.log(CTEX_weights_mol2)
                         + CTEX_sigma[:, None]
-                        / np.sqrt(len(self.mol2_data["states"]))
-                        * CTEX_log_odds_mol2
+                        / np.sqrt(len(self.mol2_data["states"]["state"]))
+                        * CTEX_log_odds_mol2,
+                        axis=1,
                     ),
                     dims=["cloud", f"state_{self.mol2}"],
-                )
-                # Prevent weights=0
-                weights_mol2 = pt.clip(weights_mol2, clip_weights, 1.0 - clip_weights)
-                weights_mol2 = weights_mol2 / pt.sum(
-                    weights_mol2, axis=1, keepdims=True
                 )
 
                 # State column densities (cm-2; shape: clouds, states)
@@ -439,9 +425,19 @@ class HFSRatioModel(BaseModel):
 
                 # Boltzmann factor (shape: transition, cloud)
                 boltz_factor_mol2 = (
-                    Nu_mol2
+                    pt.stack(
+                        [weights_mol2[:, idx] for idx in self.mol2_data["state_u_idx"]]
+                    )
                     * self.mol2_data["Gl"][:, None]
-                    / (Nl_mol2 * self.mol2_data["Gu"][:, None])
+                    / (
+                        pt.stack(
+                            [
+                                weights_mol2[:, idx]
+                                for idx in self.mol2_data["state_l_idx"]
+                            ]
+                        )
+                        * self.mol2_data["Gu"][:, None]
+                    )
                 )
 
                 # Excitation temperature (shape: transition, cloud)
@@ -453,42 +449,35 @@ class HFSRatioModel(BaseModel):
                     dims=[f"transition_{self.mol2}", "cloud"],
                 )
 
-            # Optical depth (shape: transitions, clouds)
+            # Optical depth (MHz; shape: transitions, clouds), which may be negative (masers)
             tau_mol2 = pm.Deterministic(
                 f"tau_{self.mol2}",
-                pt.clip(
-                    physics.calc_optical_depth(
-                        self.mol2_data["freq"][:, None],
-                        self.mol2_data["Gl"][:, None],
-                        self.mol2_data["Gu"][:, None],
-                        Nl_mol2,
-                        Nu_mol2,
-                        self.mol2_data["Aul"][:, None],
-                        1.0,  # integrated line profile
-                    ),
-                    clip_tau,
-                    pt.inf,
+                physics.calc_optical_depth(
+                    self.mol2_data["freq"][:, None],
+                    self.mol2_data["Gl"][:, None],
+                    self.mol2_data["Gu"][:, None],
+                    Nl_mol2,
+                    Nu_mol2,
+                    self.mol2_data["Aul"][:, None],
                 ),
                 dims=[f"transition_{self.mol2}", "cloud"],
             )
 
-            # Total optical depth (shape: clouds)
+            # Total optical depth (MHz; shape: clouds)
             _ = pm.Deterministic(
                 f"tau_total_{self.mol2}", pt.sum(tau_mol2, axis=0), dims="cloud"
             )
 
-            # Radiation temperature (K; shape: transitions, clouds)
-            # catch masers
+            # Radiation temperature x optical depth (K; shape: transitions, clouds)
             _ = pm.Deterministic(
-                f"TR_{self.mol2}",
-                physics.calc_TR(self.mol2_data["freq"][:, None], boltz_factor_mol2),
+                f"TR_tau_{self.mol2}",
+                physics.calc_TR_tau(
+                    self.mol2_data["freq"][:, None],
+                    Nu_mol2,
+                    self.mol2_data["Aul"][:, None],
+                ),
                 dims=[f"transition_{self.mol2}", "cloud"],
             )
-
-            # Spectral rms (K)
-            if prior_noise is not None:
-                for key in prior_noise.keys():
-                    _ = pm.HalfNormal(f"noise_{key}", sigma=prior_noise[key])
 
     def add_likelihood(self):
         """Add likelihood to the model. SpecData key must be "observation"."""
@@ -506,14 +495,12 @@ class HFSRatioModel(BaseModel):
             else:  # pragma: no cover
                 raise ValueError(f"Invalid dataset label: {label}")
 
-            # Optical depth spectra (shape: spectral, transitions, clouds)
-            tau_spectra = physics.predict_tau_spectra(
+            # Line profile spectra (MHz-1; shape: spectral, transitions, clouds)
+            line_profile = physics.calc_line_profile(
                 mol_data,
                 dataset.spectral,
-                self.model[f"tau_{molecule}"],
                 self.model["velocity"],
                 pt.sqrt(self.model["fwhm2"]),
-                self.model["fwhm_L"],
             )
 
             # Radiative transfer (shape: spectral)
@@ -522,8 +509,8 @@ class HFSRatioModel(BaseModel):
                 / self.Feff
                 * physics.radiative_transfer(
                     dataset.spectral,
-                    tau_spectra,
-                    self.model[f"TR_{molecule}"],
+                    self.model[f"tau_{molecule}"][None, :, :] * line_profile,
+                    self.model[f"TR_tau_{molecule}"][None, :, :] * line_profile,
                     self.bg_temp,
                 )
             )
@@ -537,19 +524,11 @@ class HFSRatioModel(BaseModel):
                     # Evaluate likelihood
                     like = pm.Normal.dist(
                         mu=predicted,
-                        sigma=(
-                            self.model[f"noise_{label}"]
-                            if f"noise_{label}" in self.model
-                            else dataset.noise
-                        ),
+                        sigma=dataset.noise,
                     )
                     ripples_like = pm.Normal.dist(
                         mu=predicted_ripples,
-                        sigma=(
-                            self.model[f"noise_{label}"]
-                            if f"noise_{label}" in self.model
-                            else dataset.noise
-                        ),
+                        sigma=dataset.noise,
                     )
                     _ = pm.Mixture(
                         label,
@@ -562,10 +541,6 @@ class HFSRatioModel(BaseModel):
                     _ = pm.Normal(
                         label,
                         mu=predicted,
-                        sigma=(
-                            self.model[f"noise_{label}"]
-                            if f"noise_{label}" in self.model
-                            else dataset.noise
-                        ),
+                        sigma=dataset.noise,
                         observed=dataset.brightness,
                     )

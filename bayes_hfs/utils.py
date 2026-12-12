@@ -15,6 +15,8 @@ import astropy.constants as c
 from astropy.table import Table
 from astroquery.linelists.cdms import CDMS
 
+import pytensor.tensor as pt
+
 
 def get_molecule_data(
     molecule: str,
@@ -185,3 +187,26 @@ def supplement_molecule_data(mol_data: Table, mol_metadata: Table) -> dict:
         "Gu": unique_degs[state_u_idx],
         "Gl": unique_degs[state_l_idx],
     }
+
+
+def calc_one_minus_exp_over_x(x: float, eps: float = 1.0e-3) -> float:
+    """Evaluate (1 - exp(-x)) / x, which is smooth, positive, and finite for all real x
+    (it equals one at x = 0). A series expansion is used for |x| < eps. The argument of
+    the division is guarded so that neither branch produces inf/nan values or gradients.
+
+    Parameters
+    ----------
+    x : float
+        Argument (e.g., optical depth; may be negative)
+    eps : float, optional
+        Threshold below which the series expansion is used, by default 1.0e-3
+
+    Returns
+    -------
+    float
+        (1 - exp(-x)) / x
+    """
+    small = pt.lt(pt.abs(x), eps)
+    x_safe = pt.switch(small, 1.0, x)
+    series = 1.0 - x / 2.0 + x**2.0 / 6.0
+    return pt.switch(small, series, -pt.expm1(-x_safe) / x_safe)

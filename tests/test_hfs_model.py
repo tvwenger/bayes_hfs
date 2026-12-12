@@ -35,17 +35,27 @@ def test_hfs_model():
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
+    # the log-probability is finite at the initial point
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))
 
-    # Non-CTEX, Lorentzian, noise
+    # non-CTEX
     model = HFSModel(_MOL_DATA, data, n_clouds=1, baseline_degree=1)
-    model.add_priors(
-        assume_CTEX=False, prior_fwhm_L=1.0, prior_noise={"observation": 1.0}
-    )
+    model.add_priors(assume_CTEX=False)
     model.add_likelihood()
     assert model._validate()
+    # the log-probability is finite at the initial point
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))
 
     # ripples
     model = HFSModel(_MOL_DATA, data, n_clouds=1, baseline_degree=1, ripples=True)
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
+    # the log-probability is finite at the initial point
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))

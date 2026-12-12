@@ -59,19 +59,22 @@ def test_hfs_ratio_model():
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
+    # the log-probability is finite at the initial point
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))
 
-    # Non-CTEX, Lorentzian line profile, noise
+    # Assume CTEX neither
     model = HFSRatioModel(
         _MOL_DATA_12CN, _MOL_DATA_13CN, mol_keys, data, n_clouds=1, baseline_degree=1
     )
-    model.add_priors(
-        assume_CTEX1=False,
-        assume_CTEX2=False,
-        prior_fwhm_L=1.0,
-        prior_noise={"12CN": 1.0, "13CN": 1.0},
-    )
+    model.add_priors(assume_CTEX1=False, assume_CTEX2=False)
     model.add_likelihood()
     assert model._validate()
+    # the log-probability is finite at the initial point
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))
 
     # ripples
     model = HFSRatioModel(
@@ -86,3 +89,7 @@ def test_hfs_ratio_model():
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
+    # the log-probability is finite at the initial point
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))
