@@ -5,6 +5,9 @@ bayes_hfs
 The second is ``HFSRatioModel``, which predicts observations of two species in order to infer the column density ratio. ``bayes_hfs`` 
 is written in the ``bayes_spec`` Bayesian modeling framework, which provides methods to fit these models to data using Monte Carlo Markov Chain techniques.
 
+The column densities inferred by these models are the total column densities over **only the modeled states** (i.e., the upper and lower states of the
+transitions included in the molecular data), not the total column density of the molecule. See the ``bayes_hfs`` README for more details.
+
 Useful information can be found in the `bayes_hfs Github repository <https://github.com/tvwenger/bayes_hfs>`_, 
 the `bayes_spec Github repository <https://github.com/tvwenger/bayes_spec>`_, and in the tutorials below.
 

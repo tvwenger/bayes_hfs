@@ -40,9 +40,9 @@ class HFSModel(BaseModel):
         bg_temp : float, optional
             Assumed background temperature (K), by default 2.7
         Beff : float, optional
-            Beam efficiency, by default 1.0
+            Beam efficiency, by default 1.0. The predicted spectrum is scaled by Beff/Feff.
         Feff : float, optional
-            Forward efficiency, by default 1.0
+            Forward efficiency, by default 1.0. The predicted spectrum is scaled by Beff/Feff.
         """
         # Initialize BaseModel
         super().__init__(*args, **kwargs)
@@ -98,8 +98,8 @@ class HFSModel(BaseModel):
         Parameters
         ----------
         prior_log10_Ntot : Iterable[float], optional
-            Prior distribution on log10 total column density (cm-2),
-            by default [13.5, 0.5], where
+            Prior distribution on log10 total column density (cm-2) over the modeled states,
+            by default [14.0, 0.5], where
             log10_Ntot ~ Normal(mu=prior[0], sigma=prior[1])
         prior_fwhm2 : float, optional
             Prior distribution on FWHM^2  (km2 s-2), by default 1.0, where
@@ -110,13 +110,13 @@ class HFSModel(BaseModel):
             velocity_norm ~ Beta(alpha=2.0, beta=2.0)
             velocity ~ prior[0] + (prior[1] - prior[0]) * velocity_norm
         prior_log10_Tex_CTEX : Iterable[float], optional
-            Prior distribution on log10 CTEX excitation temperature (K), by default [0.75, 0.25], where
+            Prior distribution on log10 CTEX excitation temperature (K), by default [0.75, 0.1], where
             log10_Tex_CTEX ~ Normal(mu=prior[0], sigma=prior[1])
         assume_CTEX : bool, optional
             Assume that every transition has the same excitation temperature, by default True.
         prior_CTEX_sigma : float, optional
             Prior distribution on statistical weight deviation from CTEX, by default 0.1, where
-            CTEX_sigma ~ Exponential(sscake=prior)
+            CTEX_sigma ~ Exponential(scale=prior)
             log_odds ~ Normal(mu=0, sigma=1)
             stat_weights ~ softmax(CTEX_stat_weights + CTEX_sigma/sqrt(len(states)) * log_odds)
             where CTEX_stat_weights are derived from Tex.
@@ -127,7 +127,7 @@ class HFSModel(BaseModel):
         super().add_baseline_priors(**kwargs)
 
         with self.model:
-            # total column density (cm-2; shape: clouds)
+            # total column density over the modeled states (cm-2; shape: clouds)
             log10_Ntot_norm = pm.Normal(
                 "log10_Ntot_norm", mu=0.0, sigma=1.0, dims="cloud"
             )
@@ -176,12 +176,7 @@ class HFSModel(BaseModel):
 
             if assume_CTEX:
                 # constant across transitions (K; shape: clouds)
-                Tex = pm.Deterministic("Tex", 10.0**log10_Tex_CTEX, dims="cloud")
-
-                # Boltzmann factor (shape: transition, cloud)
-                boltz_factor = physics.calc_boltz_factor(
-                    self.mol_data["freq"][:, None], Tex[None, :]
-                )
+                _ = pm.Deterministic("Tex", 10.0**log10_Tex_CTEX, dims="cloud")
 
                 # State column densities (cm-2; shape: clouds, states)
                 N_state = Ntot[:, None] * CTEX_weights
@@ -230,7 +225,7 @@ class HFSModel(BaseModel):
                 )
 
                 # Excitation temperature (shape: transition, cloud)
-                Tex = pm.Deterministic(
+                _ = pm.Deterministic(
                     "Tex",
                     physics.calc_Tex(self.mol_data["freq"][:, None], boltz_factor),
                     dims=["transition", "cloud"],
@@ -263,7 +258,7 @@ class HFSModel(BaseModel):
             )
 
     def add_likelihood(self):
-        """Add likelihood to the model. SpecData key must be "observation"."""
+        """Add likelihood to the model."""
         # Predict baseline models
         baseline_models, ripple_models = self.predict_baseline()
 

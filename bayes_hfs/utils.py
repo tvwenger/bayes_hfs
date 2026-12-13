@@ -22,8 +22,8 @@ def get_molecule_data(
     molecule: str,
     fmin: float = 0.0,
     fmax: float = 10000.0,
-) -> dict:
-    """Get molecular transition data from the JPL database. Lifted heavily from
+) -> tuple:
+    """Get molecular transition data from the CDMS database. Lifted heavily from
     pyspeckit's get_molecular_parameters.
 
     Parameters
@@ -39,7 +39,7 @@ def get_molecule_data(
     -------
     astropy.table.Table
         CDMS data
-    astropy.table.Table
+    astropy.table.Row
         CDMS metadata
 
     Raises
@@ -73,6 +73,8 @@ def supplement_molecule_data(mol_data: Table, mol_metadata: Table) -> dict:
     ----------
     mol_data : astropy.table.Table
         Molecule data returned by get_molecule_data
+    mol_metadata : astropy.table.Row
+        Molecule metadata returned by get_molecule_data
 
     Returns
     -------
@@ -81,15 +83,13 @@ def supplement_molecule_data(mol_data: Table, mol_metadata: Table) -> dict:
         "mol_weight" (float) : Molecular weight (Daltons)
         "freq" (Iterable[float]) : Rest frequencies (MHz)
         "Aul" (Iterable[float]) : Einstein A coefficients (s-1)
-        "degu" (Iterable[float]) : Upper state degeneracies
-        "Eu" (Iterable[float]) : Upper state energies (erg)
-        "relative_int" (Iterable[float]) : Relative intensities
-        "log10_Q_terms" (Iterable[float]) : Polynomial coefficients for logQ vs. logT (K)
-
-    Raises
-    ------
-    ValueError
-        Molecule not found in JPLSpec database
+        "relative_int" (Iterable[float]) : Relative intensities at 300 K
+        "states" (dict) : Unique states, with keys "state" (quantum numbers),
+            "deg" (degeneracy), and "E" (energy / k_B; K)
+        "state_u_idx" (list[int]) : Index of the upper state of each transition in "states"
+        "state_l_idx" (list[int]) : Index of the lower state of each transition in "states"
+        "Gu" (Iterable[int]) : Upper state degeneracies
+        "Gl" (Iterable[int]) : Lower state degeneracies
     """
     # partition function linear fit parameters
     log10_temps = np.log10(mol_metadata.meta["Temperature (K)"])
@@ -190,9 +190,8 @@ def supplement_molecule_data(mol_data: Table, mol_metadata: Table) -> dict:
 
 
 def calc_one_minus_exp_over_x(x: float, eps: float = 1.0e-3) -> float:
-    """Evaluate (1 - exp(-x)) / x, which is smooth, positive, and finite for all real x
-    (it equals one at x = 0). A series expansion is used for |x| < eps. The argument of
-    the division is guarded so that neither branch produces inf/nan values or gradients.
+    """Evaluate (1 - exp(-x)) / x, which equals one at x = 0. We use a series expansion
+    for |x| < eps to avoid dividing by zero.
 
     Parameters
     ----------

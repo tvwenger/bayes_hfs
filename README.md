@@ -67,9 +67,9 @@ pip install -e .
 
 All models in `bayes_hfs` apply the same physics and equations of radiative transfer.
 
-The transition optical depth and source function are taken from [Magnum & Shirley (2015) section 2 and 3](https://ui.adsabs.harvard.edu/abs/2015PASP..127..266M/abstract).
+The transition optical depth and source function are taken from [Mangum & Shirley (2015) section 2 and 3](https://ui.adsabs.harvard.edu/abs/2015PASP..127..266M/abstract).
 
-The radiative transfer is calculated explicitly assuming an off-source background temperature `bg_temp` (see below) similar to [Magnum & Shirley (2015) equation 23](https://ui.adsabs.harvard.edu/abs/2015PASP..127..266M/abstract). By default, the clouds are ordered from *nearest* to *farthest*, so optical depth effects (i.e., self-absorption) may be present. We do not assume the Rayleigh-Jeans limit; the source radiation temperature is predicted explicitly and can account for observation effects, i.e., the models can predict brightness temperature ($T_B$) or corrected antenna temperature ($T_A^*$).
+The radiative transfer is calculated explicitly assuming an off-source background temperature `bg_temp` (see below) similar to [Mangum & Shirley (2015) equation 23](https://ui.adsabs.harvard.edu/abs/2015PASP..127..266M/abstract). By default, the clouds are ordered from *nearest* to *farthest*, so optical depth effects (i.e., self-absorption) may be present. Within each cloud, the optical depths and emission of all transitions are summed before evaluating the radiative transfer, so overlapping (blended) hyperfine components absorb each other's emission. We do not assume the Rayleigh-Jeans limit; the source radiation temperature is predicted explicitly and can account for observation effects, i.e., the models can predict brightness temperature ($T_B$) or corrected antenna temperature ($T_A^*$). The predicted spectra are scaled by `Beff/Feff`, so the default values (`Beff = Feff = 1.0`) predict $T_B$.
 
 Non-constant excitation temperature (CTEX) effects are modeled by considering the column densities of all states and self-consistently solving for the excitation temperature of each transition.
 
@@ -83,9 +83,11 @@ The models provided by `bayes_hfs` are implemented in the [`bayes_spec`](https:/
 
 ## Model Notes
 
-Hyperfine anomalies are treated as deviations from the LTE populations of each state. The value passed to `prior_log10_Tex_CTEX` sets the CTEX statistical weights, `CTEX_weights`. Deviations from these weights are modeled as a logistic normal distribution with a scale `CTEX_sigma`. A small `CTEX_sigma` implies a large concentration around `CTEX_weights`.
+The total column density, `log10_Ntot`, is the total column density over **only the modeled states**, i.e., the upper and lower states of the transitions included in the molecular data. It is *not* the total column density of the molecule, which also includes the molecules in all other states. For example, if you model the CN $N=1-0$ transitions, then `log10_Ntot` is the column density in the $N=0$ and $N=1$ states. To estimate the total column density of the molecule, multiply by the ratio of the full partition function to the partition function of the modeled states, assuming that the other states are populated at the same excitation temperature. Similarly, the `ratio` in `HFSRatioModel` is the ratio of the column densities over the modeled states of each species.
 
-Without the CTEX assumption, population inversions are allowed: a transition's optical depth can be negative (a maser), and its excitation temperature and radiation temperature $T_R$ diverge (and change sign) as $N_u g_l/(N_l g_u) \to 1$, where $\tau \to 0$. The radiative transfer is therefore evaluated with the product $T_R \tau = (h\nu/k) c^2 A_{ul} N_u / (8\pi\nu^2)$, which is finite and smooth for any level populations, as $T_R (1 - e^{-\tau}) = T_R\tau \times (1-e^{-\tau})/\tau$, where $(1-e^{-\tau})/\tau$ is evaluated stably through $\tau = 0$.
+Hyperfine anomalies are treated as deviations from the LTE populations of each state. The value passed to `prior_log10_Tex_CTEX` sets the CTEX statistical weights, `CTEX_weights`. Deviations from these weights are modeled as a logistic normal distribution with a scale `CTEX_sigma / sqrt(number of states)`. A small `CTEX_sigma` implies a large concentration around `CTEX_weights`.
+
+Without the CTEX assumption, population inversions (masers) are allowed. The optical depth of an inverted transition is negative, and its excitation temperature and radiation temperature diverge as the level populations approach inversion. We therefore evaluate the radiative transfer using the product of the radiation temperature and the optical depth, $T_R \tau = (h\nu/k) c^2 A_{ul} N_u / (8\pi\nu^2)$, which is finite for all level populations.
 
 ## `HFSModel`
 
@@ -93,30 +95,30 @@ The basic model is `HFSModel`, a general purpose model for modelling molecular h
 
 ![hfs model graph](docs/source/notebooks/hfs_model.png)
 
-| Cloud Parameter<br>`variable` | Parameter                                              | Units    | Prior, where<br>($p_0, p_1, \dots$) = `prior_{variable}`           | Default<br>`prior_{variable}` |
-| :---------------------------- | :----------------------------------------------------- | :------- | :----------------------------------------------------------------- | :---------------------------- |
-| `log10_Ntot`                  | Total column density across all upper and lower states | `cm-2`   | $\log_{10}N_{\rm tot} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$      | `[14.0, 0.5]`                 |
-| `fwhm2`                       | Square FWHM line width                                 | `km s-1` | $\Delta V^2 \sim ChiSquared(\nu=1)$                                | `1.0`                         |
-| `velocity`                    | Velocity (same reference frame as data)                | `km s-1` | $V \sim p[0] + p[1] {\rm Beta}(\alpha=2, \beta=2)$                 | `[-10.0, 10.0]`               |
-| `log10_Tex_CTEX`              | CTEX excitation temperature                            | `K`      | $\log_{10}T_{{\rm ex}, ul} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$ | `[1.0, 0.5]`                  |
-| `CTEX_sigma`                  | Scale of statistical weight deviations from CTEX       | ``       | $\log_{10} \sigma_{\rm CTEX} {\rm Exponential}(\lambda=p[0])$      | `0.1`                         |
+| Cloud Parameter<br>`variable` | Parameter                                              | Units      | Prior, where<br>($p_0, p_1, \dots$) = `prior_{variable}`                  | Default<br>`prior_{variable}` |
+| :---------------------------- | :----------------------------------------------------- | :--------- | :------------------------------------------------------------------------ | :---------------------------- |
+| `log10_Ntot`                  | Total column density over the modeled states           | `cm-2`     | $\log_{10}N_{\rm tot} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$            | `[14.0, 0.5]`                 |
+| `fwhm2`                       | Square FWHM line width                                 | `km2 s-2`  | $\Delta V^2 \sim p\,{\rm ChiSquared}(\nu=1)$                             | `1.0`                         |
+| `velocity`                    | Velocity (same reference frame as data)                | `km s-1`   | $V \sim p_0 + (p_1 - p_0) {\rm Beta}(\alpha=2, \beta=2)$                 | `[-10.0, 10.0]`               |
+| `log10_Tex_CTEX`              | CTEX excitation temperature                            | `K`        | $\log_{10}T_{\rm ex, CTEX} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$       | `[0.75, 0.1]`                 |
+| `CTEX_sigma`                  | Scale of statistical weight deviations from CTEX       | ``         | $\sigma_{\rm CTEX} \sim {\rm Exponential}({\rm scale}=p)$                | `0.1`                         |
 
 The `CTEX_sigma` parameter is only relevant when `assume_CTEX` is `False`. Otherwise, all transitions are assumed to have the same excitation temperature.
 
 ## `HFSRatioModel`
 
-`bayes_hfs` also implements `HFSRatioModel`, a model to infer the column density ratio between two species under the assumption that they originate in the same slabs. Different assumptions about the excitation conditions can be made.
+`bayes_hfs` also implements `HFSRatioModel`, a model to infer the column density ratio between two species under the assumption that they originate in the same slabs. Both species share the same `velocity`, `fwhm2`, and `log10_Tex_CTEX` in each cloud. Different assumptions about the excitation conditions can be made. The column density parameters are named after the species keys in `mol_keys` (e.g., `log10_Ntot_12CN`).
 
 ![hfs ratio model graph](docs/source/notebooks/hfs_ratio_model.png)
 
-| Cloud Parameter<br>`variable` | Parameter                                        | Units    | Prior, where<br>($p_0, p_1, \dots$) = `prior_{variable}`                          | Default<br>`prior_{variable}` |
-| :---------------------------- | :----------------------------------------------- | :------- | :-------------------------------------------------------------------------------- | :---------------------------- |
-| `log10_Ntot1`                 | Total column density of the first species        | `cm-2`   | $\log_{10}N_{\rm tot, 1} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$                  | `[14.0, 0.5]`                 |
-| `ratio`                       | Column density ratio of second to first species  | ``       | $\log_{10}N_{\rm tot, 2}/\log_{10}N_{\rm tot, 1} \sim {\rm HalfNormal}(\sigma=p)$ | `0.1`                         |
-| `fwhm2`                       | Square FWHM line width                           | `km s-1` | $\Delta V^2 \sim ChiSquared(\nu=1)$                                               | `1.0`                         |
-| `velocity`                    | Velocity (same reference frame as data)          | `km s-1` | $V \sim p[0] + p[1] {\rm Beta}(\alpha=2, \beta=2)$                                | `[-10.0, 10.0]`               |
-| `log10_Tex_CTEX`              | CTEX excitation temperature                      | `K`      | $\log_{10}T_{{\rm ex}, ul} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$                | `[1.0, 0.5]`                  |
-| `CTEX_sigma`                  | Scale of statistical weight deviations from CTEX | ``       | $\log_{10} \sigma_{\rm CTEX} {\rm Exponential}(\lambda=p[0])$                     | `0.1`                         |
+| Cloud Parameter<br>`variable` | Parameter                                                         | Units     | Prior, where<br>($p_0, p_1, \dots$) = `prior_{variable}`             | Default<br>`prior_{variable}` |
+| :---------------------------- | :---------------------------------------------------------------- | :-------- | :------------------------------------------------------------------- | :---------------------------- |
+| `log10_Ntot_{mol1}`           | Total column density over the modeled states of the first species | `cm-2`    | $\log_{10}N_{\rm tot, 1} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$      | `[14.0, 0.5]`                 |
+| `ratio`                       | Column density ratio of second to first species                   | ``        | $N_{\rm tot, 2}/N_{\rm tot, 1} \sim {\rm HalfNormal}(\sigma=p)$       | `0.1`                         |
+| `fwhm2`                       | Square FWHM line width                                            | `km2 s-2` | $\Delta V^2 \sim p\,{\rm ChiSquared}(\nu=1)$                        | `1.0`                         |
+| `velocity`                    | Velocity (same reference frame as data)                           | `km s-1`  | $V \sim p_0 + (p_1 - p_0) {\rm Beta}(\alpha=2, \beta=2)$            | `[-10.0, 10.0]`               |
+| `log10_Tex_CTEX`              | CTEX excitation temperature                                       | `K`       | $\log_{10}T_{\rm ex, CTEX} \sim {\rm Normal}(\mu=p_0, \sigma=p_1)$  | `[1.0, 0.5]`                  |
+| `CTEX_sigma`                  | Scale of statistical weight deviations from CTEX                  | ``        | $\sigma_{\rm CTEX} \sim {\rm Exponential}({\rm scale}=p)$           | `0.1`                         |
 
 The `CTEX_sigma` parameter is only relevant when either `assume_CTEX1` is `False` or `assume_CTEX2` is `False`. If they are both `False`, then the statistical weights of both species are assumed to be drawn from the same distribution.
 
