@@ -1,8 +1,10 @@
 name: bayes_hfs-dev-cuda
 channels:
   - conda-forge
+  - nvidia
   - nodefaults
 dependencies:
+  - python=3.14
   - ipython
   - jupyter
   - ipykernel
@@ -13,25 +15,28 @@ dependencies:
   - pytest
   - pytest-cov
   - numpy
-  - pymc<6
+  - pymc>=6,<7
   - pytensor
-  - nutpie
   - numba
-  - arviz<1.0
+  - arviz>=1.1,<2
+  - xarray
   - matplotlib
   - scipy
   - scikit-learn
   - graphviz
-  - jaxlib=*=*cuda*
+  - nvidia::cuda-toolkit
+  - jaxlib=*=cuda*
   - jax
-  - blackjax<1.3
+  - blackjax>=1.5,<1.6
   - numpyro
+  - fastprogress
   - astropy
   - astroquery
   - cloudpickle
+  # nutpie is built from source (see requirements-dev.txt), which needs:
+  - rust>=1.89
   - pip
   - pip:
       - "sphinx_rtd_theme"
       - "nbsphinx"
       - "numpydoc"
-      - "bayes_spec==1.9.4"

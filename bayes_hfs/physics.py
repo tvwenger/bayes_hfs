@@ -177,10 +177,9 @@ def calc_optical_depth(
 
 def calc_TR_tau(freq: float, Nu: float, Aul: float) -> float:
     """Evaluate the product of the radiation temperature and the optical depth,
-    TR * tau = (h*freq/k) * c^2 / (8*pi*freq^2) * Nu * Aul * line_profile.
-    Unlike TR and tau separately, this product is finite and smooth for any level
-    populations, including population inversions (tau < 0, masers) and the limit
-    Nu*gl/(Nl*gu) -> 1 where TR and Tex diverge and tau -> 0.
+    TR * tau = (h*freq/k) * c^2 / (8*pi*freq^2) * Nu * Aul. We use this product in the
+    radiative transfer because it is finite for all level populations, including
+    population inversions (masers) where tau < 0 and TR diverges.
 
     Parameters
     ----------
@@ -260,15 +259,17 @@ def radiative_transfer(
     spectrum is ON - OFF, where ON includes the attenuated emission of the background and
     the clouds, and the OFF is the emission of the background. Order of N clouds is
     assumed to be [nearest, ..., farthest]. The emission spectum is the Rayleigh-Jeans
-    equivalent temperature, AKA the brightness temperature.
+    equivalent temperature, AKA the brightness temperature. Within each cloud, the
+    optical depths and emission of all transitions are summed before evaluating the
+    radiative transfer, so overlapping transitions absorb each other's emission.
 
     Parameters
     ----------
     freq_axis : float
         Frequency axis (MHz) (length S)
-    tau : Iterable[float]
+    tau_spectra : Iterable[float]
         Optical depth spectra (shape S x C x N)
-    TR_tau : Iterable[float]
+    TR_tau_spectra : Iterable[float]
         Radiation temperature x optical depth spectra (shape S x C x N)
     bg_temp : float
         Assumed background temperature
@@ -298,8 +299,12 @@ def radiative_transfer(
     # Background is attenuated (or amplified) by all foreground clouds (shape S)
     TR_bg_attenuated = TR_bg * pt.exp(-total_tau)
 
-    # Emission of each cloud, summed over transitions (shape S x N)
-    TR_clouds = pt.sum(TR_tau_spectra * calc_one_minus_exp_over_x(tau_spectra), axis=1)
+    # Emission of each cloud (shape S x N). The source function is
+    # sum(TR * tau) / sum(tau) over transitions, so the emission is
+    # sum(TR * tau) * (1 - exp(-sum(tau))) / sum(tau)
+    TR_clouds = pt.sum(TR_tau_spectra, axis=1) * calc_one_minus_exp_over_x(
+        sum_tau_cloud
+    )
 
     # Attenuation by foreground clouds (shape S x N)
     # [TB(N=0), TB(N=1)*exp(-tau(N=0)), TB(N=2)*exp(-tau(N=0)-tau(N=1)), ...]

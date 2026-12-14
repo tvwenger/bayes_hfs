@@ -49,12 +49,24 @@ class HFSRatioModel(BaseModel):
         bg_temp : float, optional
             Assumed background temperature (K), by default 2.7
         Beff : float, optional
-            Beam efficiency, by default 1.0
+            Beam efficiency, by default 1.0. The predicted spectra are scaled by Beff/Feff.
         Feff : float, optional
-            Forward efficiency, by default 1.0
+            Forward efficiency, by default 1.0. The predicted spectra are scaled by Beff/Feff.
+
+        Raises
+        ------
+        ValueError
+            If mol_keys does not have two species, or if a SpecData key is not in mol_keys
         """
         # Initialize BaseModel
         super().__init__(*args, **kwargs)
+
+        # Check that every dataset is associated with one of the two species
+        if len(mol_keys) != 2:
+            raise ValueError("mol_keys must have exactly two species")
+        for label in self.data.keys():
+            if not any(label in labels for labels in mol_keys.values()):
+                raise ValueError(f"SpecData key {label} not in mol_keys")
 
         # Save inputs
         self.mol1_data = mol1_data
@@ -91,13 +103,13 @@ class HFSRatioModel(BaseModel):
                 + f"{self.mol2}"
                 + r"}$ (cm$^{-2}$)",
                 "fwhm2": r"$\Delta V^2$ (km$^{2}$ s$^{-2}$)",
-                "velocity": r"$v_{\rm LSR}$ (km s$^{-1}$)",
+                "velocity": r"$V_{\rm LSR}$ (km s$^{-1}$)",
                 "log10_Tex_CTEX": r"$\log_{10} T_{{\rm ex, CTEX}}$ (K)",
                 f"Tex_{self.mol1}": r"$T_{\rm ex, " + f"{self.mol1}" + r"}$ (K)",
                 f"Tex_{self.mol2}": r"$T_{\rm ex, " + f"{self.mol2}" + r"}$ (K)",
                 "CTEX_sigma": r"$\sigma_{\rm CTEX}$",
-                f"tau_{self.mol1}": r"$\tau_{\rm " + f"{self.mol1}" + r"$ (MHz)",
-                f"tau_{self.mol2}": r"$\tau_{\rm " + f"{self.mol2}" + r"$ (MHz)",
+                f"tau_{self.mol1}": r"$\tau_{\rm " + f"{self.mol1}" + r"}$ (MHz)",
+                f"tau_{self.mol2}": r"$\tau_{\rm " + f"{self.mol2}" + r"}$ (MHz)",
                 f"tau_total_{self.mol1}": r"$\tau_{\rm tot, "
                 + f"{self.mol1}"
                 + r"}$ (MHz)",
@@ -141,11 +153,12 @@ class HFSRatioModel(BaseModel):
         Parameters
         ----------
         prior_log10_Ntot1 : Iterable[float], optional
-            Prior distribution on log10 total column density (cm-2) of the first species,
-            by default [13.5, 0.5], where
+            Prior distribution on log10 total column density (cm-2) over the modeled states
+            of the first species, by default [14.0, 0.5], where
             log10_Ntot1 ~ Normal(mu=prior[0], sigma=prior[1])
         prior_ratio : float, optional
-            Prior distribution on the ratio Ntot2/Ntot1, by default 0.1, where
+            Prior distribution on the column density ratio Ntot2/Ntot1 over the modeled
+            states, by default 0.1, where
             ratio ~ HalfNormal(sigma=prior)
         prior_fwhm2 : float, optional
             Prior distribution on FWHM^2  (km2 s-2), by default 1.0, where
@@ -156,7 +169,8 @@ class HFSRatioModel(BaseModel):
             velocity_norm ~ Beta(alpha=2.0, beta=2.0)
             velocity ~ prior[0] + (prior[1] - prior[0]) * velocity_norm
         prior_log10_Tex_CTEX : Iterable[float], optional
-            Prior distribution on log10 CTEX excitation temperature (K), by default [0.75, 0.25], where
+            Prior distribution on log10 CTEX excitation temperature (K) of both species,
+            by default [1.0, 0.5], where
             log10_Tex_CTEX ~ Normal(mu=prior[0], sigma=prior[1])
         assume_CTEX1 : bool, optional
             Assume that every transition of the first species has the same excitation temperature, by default True.
@@ -164,7 +178,7 @@ class HFSRatioModel(BaseModel):
             Assume that every transition of the second species has the same excitation temperature, by default True.
         prior_CTEX_sigma : float, optional
             Prior distribution on statistical weight deviation from CTEX, by default 0.1, where
-            CTEX_sigma ~ Exponential(sscake=prior)
+            CTEX_sigma ~ Exponential(scale=prior)
             log_odds ~ Normal(mu=0, sigma=1)
             stat_weights ~ softmax(CTEX_stat_weights + CTEX_sigma/sqrt(len(states)) * log_odds)
             where CTEX_stat_weights are derived from Tex.
@@ -176,7 +190,8 @@ class HFSRatioModel(BaseModel):
         super().add_baseline_priors(**kwargs)
 
         with self.model:
-            # total column density of the first species (cm-2; shape: clouds)
+            # total column density of the first species over the modeled states
+            # (cm-2; shape: clouds)
             log10_Ntot1_norm = pm.Normal(
                 f"log10_Ntot_{self.mol1}_norm", mu=0.0, sigma=1.0, dims="cloud"
             )
@@ -214,7 +229,8 @@ class HFSRatioModel(BaseModel):
                 dims="cloud",
             )
 
-            # Total column density of the second species (cm-2; shape: clouds)
+            # Total column density of the second species over the modeled states
+            # (cm-2; shape: clouds)
             Ntot2 = ratio * Ntot1
             _ = pm.Deterministic(
                 f"log10_Ntot_{self.mol2}", pt.log10(Ntot2), dims="cloud"
@@ -246,13 +262,8 @@ class HFSRatioModel(BaseModel):
 
             if assume_CTEX1:
                 # Excitation temperature (K, shape: clouds)
-                Tex_mol1 = pm.Deterministic(
+                _ = pm.Deterministic(
                     f"Tex_{self.mol1}", 10.0**log10_Tex_CTEX, dims="cloud"
-                )
-
-                # Boltzmann factor (shape: transition, cloud)
-                boltz_factor_mol1 = physics.calc_boltz_factor(
-                    self.mol1_data["freq"][:, None], Tex_mol1[None, :]
                 )
 
                 # State column densities (cm-2; shape: clouds, states)
@@ -324,7 +335,7 @@ class HFSRatioModel(BaseModel):
                     dims=[f"transition_{self.mol1}", "cloud"],
                 )
 
-            # Optical depth (shape: transitions, clouds)
+            # Optical depth (MHz; shape: transitions, clouds)
             tau_mol1 = pm.Deterministic(
                 f"tau_{self.mol1}",
                 physics.calc_optical_depth(
@@ -338,12 +349,12 @@ class HFSRatioModel(BaseModel):
                 dims=[f"transition_{self.mol1}", "cloud"],
             )
 
-            # Total optical depth (shape: clouds)
+            # Total optical depth (MHz; shape: clouds)
             _ = pm.Deterministic(
                 f"tau_total_{self.mol1}", pt.sum(tau_mol1, axis=0), dims="cloud"
             )
 
-            # Radiation temperature x optical depth (K; shape: transitions, clouds)
+            # Radiation temperature x optical depth (K MHz; shape: transitions, clouds)
             _ = pm.Deterministic(
                 f"TR_tau_{self.mol1}",
                 physics.calc_TR_tau(
@@ -370,14 +381,9 @@ class HFSRatioModel(BaseModel):
             )
 
             if assume_CTEX2:
-                # Excitation temperature (K, shape: clouds
-                Tex_mol2 = pm.Deterministic(
+                # Excitation temperature (K, shape: clouds)
+                _ = pm.Deterministic(
                     f"Tex_{self.mol2}", 10.0**log10_Tex_CTEX, dims="cloud"
-                )
-
-                # Boltzmann factor (shape: transition, cloud)
-                boltz_factor_mol2 = physics.calc_boltz_factor(
-                    self.mol2_data["freq"][:, None], Tex_mol2[None, :]
                 )
 
                 # State column densities (cm-2; shape: clouds, states)
@@ -449,7 +455,7 @@ class HFSRatioModel(BaseModel):
                     dims=[f"transition_{self.mol2}", "cloud"],
                 )
 
-            # Optical depth (MHz; shape: transitions, clouds), which may be negative (masers)
+            # Optical depth (MHz; shape: transitions, clouds)
             tau_mol2 = pm.Deterministic(
                 f"tau_{self.mol2}",
                 physics.calc_optical_depth(
@@ -468,7 +474,7 @@ class HFSRatioModel(BaseModel):
                 f"tau_total_{self.mol2}", pt.sum(tau_mol2, axis=0), dims="cloud"
             )
 
-            # Radiation temperature x optical depth (K; shape: transitions, clouds)
+            # Radiation temperature x optical depth (K MHz; shape: transitions, clouds)
             _ = pm.Deterministic(
                 f"TR_tau_{self.mol2}",
                 physics.calc_TR_tau(
@@ -480,7 +486,7 @@ class HFSRatioModel(BaseModel):
             )
 
     def add_likelihood(self):
-        """Add likelihood to the model. SpecData key must be "observation"."""
+        """Add likelihood to the model."""
         # Predict baseline models
         baseline_models, ripple_models = self.predict_baseline()
 

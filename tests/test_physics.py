@@ -106,3 +106,69 @@ def test_radiative_transfer():
     ).eval()
     assert brightness.shape == (500,)
     assert not np.any(np.isnan(brightness))
+
+
+def _bg(freq, bg_temp):
+    # R-J equivalent brightness temperature of the background
+    return physics._H_K_B_K_MHz * freq / np.expm1(physics._H_K_B_K_MHz * freq / bg_temp)
+
+
+def test_radiative_transfer_limits():
+    freq_axis = np.array([113000.0])
+    bg_temp = 2.7
+    TR = 5.0
+    TR_bg = _bg(freq_axis, bg_temp)
+
+    # optically thin
+    tau = 1.0e-6
+    brightness = physics.radiative_transfer(
+        freq_axis, np.array([[[tau]]]), np.array([[[TR * tau]]]), bg_temp
+    ).eval()
+    assert brightness == pytest.approx((TR - TR_bg) * tau, rel=1.0e-4)
+
+    # optically thick
+    tau = 50.0
+    brightness = physics.radiative_transfer(
+        freq_axis, np.array([[[tau]]]), np.array([[[TR * tau]]]), bg_temp
+    ).eval()
+    assert brightness == pytest.approx(TR - TR_bg)
+
+    # two overlapping transitions in one cloud
+    tau = 2.0
+    brightness = physics.radiative_transfer(
+        freq_axis,
+        np.array([[[tau], [tau]]]),
+        np.array([[[TR * tau], [TR * tau]]]),
+        bg_temp,
+    ).eval()
+    expected = (TR - TR_bg) * (1.0 - np.exp(-2.0 * tau))
+    assert brightness == pytest.approx(expected)
+    assert np.all(brightness < TR - TR_bg)
+
+    # two clouds, where the nearest cloud absorbs the farthest cloud
+    tau = np.array([1.0, 2.0])
+    TR = np.array([3.0, 6.0])
+    brightness = physics.radiative_transfer(
+        freq_axis, tau[None, None, :], (TR * tau)[None, None, :], bg_temp
+    ).eval()
+    expected = (
+        TR[0] * (1.0 - np.exp(-tau[0]))
+        + TR[1] * (1.0 - np.exp(-tau[1])) * np.exp(-tau[0])
+        + TR_bg * np.exp(-tau.sum())
+        - TR_bg
+    )
+    assert brightness == pytest.approx(expected)
+
+
+def test_TR_tau_CTEX():
+    # Under CTEX, TR_tau / tau is the radiation temperature at Tex
+    freq = 112000.0
+    gu = 6.0
+    gl = 2.0
+    Aul = 1.0e-5
+    Tex = 5.0
+    Nl = 1.0e12
+    Nu = Nl * gu / gl * np.exp(-physics._H_K_B_K_MHz * freq / Tex)
+    tau = physics.calc_optical_depth(freq, gl, gu, Nl, Nu, Aul)
+    TR_tau = physics.calc_TR_tau(freq, Nu, Aul)
+    assert TR_tau / tau == pytest.approx(_bg(freq, Tex))

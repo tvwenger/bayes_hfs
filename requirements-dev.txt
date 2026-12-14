@@ -1,0 +1,6 @@
+# bayes_spec (and thus bayes_hfs) uses nutpie features that are not yet released (e.g., with_init_point_fn),
+# so nutpie is built from source. Building it requires Rust >= 1.89 (included in environment.yml),
+# a C/C++ compiler, clang/libclang, and cmake (see README). Install this file before bayes_hfs.
+# Keep the commit in sync with bayes_spec's requirements-dev.txt. Once nutpie >= 0.17 is on PyPI (and
+# required by bayes_spec), remove this file.
+nutpie @ git+https://github.com/tvwenger/nutpie.git@ae0b842da4d3aee8b840b76c30a722688a096e17

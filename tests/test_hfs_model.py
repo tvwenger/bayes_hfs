@@ -26,7 +26,8 @@ _MOL_DATA = utils.supplement_molecule_data(_MOL_DATA, _MOL_METADATA)
 
 
 def test_hfs_model():
-    freq_axis = np.linspace(113470.0, 113530.0, 1000)
+    # 13CN transitions are near 108.6 GHz
+    freq_axis = np.linspace(108600.0, 108700.0, 1000)
     brightness = np.random.randn(1000)
     data = {"observation": SpecData(freq_axis, brightness, 1.0)}
 
@@ -35,7 +36,7 @@ def test_hfs_model():
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
-    # the log-probability is finite at the initial point
+    # finite log-probability at the initial point
     point = model.model.initial_point()
     logp = model.model.compile_logp()
     assert np.isfinite(logp(point))
@@ -45,7 +46,7 @@ def test_hfs_model():
     model.add_priors(assume_CTEX=False)
     model.add_likelihood()
     assert model._validate()
-    # the log-probability is finite at the initial point
+    # finite log-probability at the initial point
     point = model.model.initial_point()
     logp = model.model.compile_logp()
     assert np.isfinite(logp(point))
@@ -55,7 +56,7 @@ def test_hfs_model():
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
-    # the log-probability is finite at the initial point
+    # finite log-probability at the initial point
     point = model.model.initial_point()
     logp = model.model.compile_logp()
     assert np.isfinite(logp(point))

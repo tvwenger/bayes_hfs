@@ -3,4 +3,4 @@ nbsphinx
 numpydoc
 astropy
 astroquery
-bayes_spec==1.9.5
+bayes_spec>=2.0.1,<3
