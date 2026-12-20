@@ -15,7 +15,7 @@ import pytensor.tensor as pt
 
 from bayes_spec import BaseModel
 
-from bayes_hfs import physics
+from bayes_hfs import physics, utils
 
 
 class HFSRatioModel(BaseModel):
@@ -94,47 +94,40 @@ class HFSRatioModel(BaseModel):
         ]
 
         # Define TeX representation of each parameter
+        tex1 = utils.species_tex(self.mol1)
+        tex2 = utils.species_tex(self.mol2)
         self.var_name_map.update(
             {
-                f"log10_Ntot_{self.mol1}": r"$\log_{10} N_{\rm tot, "
-                + f"{self.mol1}"
-                + r"}$ (cm$^{-2}$)",
-                f"log10_Ntot_{self.mol2}": r"$\log_{10} N_{\rm tot, "
-                + f"{self.mol2}"
-                + r"}$ (cm$^{-2}$)",
                 "fwhm2": r"$\Delta V^2$ (km$^{2}$ s$^{-2}$)",
                 "velocity": r"$V_{\rm LSR}$ (km s$^{-1}$)",
-                "log10_Tex_CTEX": r"$\log_{10} T_{{\rm ex, CTEX}}$ (K)",
-                f"Tex_{self.mol1}": r"$T_{\rm ex, " + f"{self.mol1}" + r"}$ (K)",
-                f"Tex_{self.mol2}": r"$T_{\rm ex, " + f"{self.mol2}" + r"}$ (K)",
+                "log10_Tex_CTEX": r"$\log_{10} T_{\rm ex, CTEX}$ (K)",
                 "CTEX_sigma": r"$\sigma_{\rm CTEX}$",
-                f"tau_{self.mol1}": r"$\tau_{\rm " + f"{self.mol1}" + r"}$ (MHz)",
-                f"tau_{self.mol2}": r"$\tau_{\rm " + f"{self.mol2}" + r"}$ (MHz)",
-                f"tau_total_{self.mol1}": r"$\tau_{\rm tot, "
-                + f"{self.mol1}"
-                + r"}$ (MHz)",
-                f"tau_total_{self.mol2}": r"$\tau_{\rm tot, "
-                + f"{self.mol2}"
-                + r"}$ (MHz)",
-                f"TR_tau_{self.mol1}": r"$T_{R, \rm "
-                + f"{self.mol1}"
-                + r"} \tau_{\rm "
-                + f"{self.mol1}"
-                + r"}$ (K MHz)",
-                f"TR_tau_{self.mol2}": r"$T_{R, \rm "
-                + f"{self.mol2}"
-                + r"} \tau_{\rm "
-                + f"{self.mol2}"
-                + r"}$ (K MHz)",
-                "ratio": r"$N_{\rm tot, "
-                + f"{self.mol2}"
-                + r"}/N_{\rm tot, "
-                + f"{self.mol1}"
-                + r"}$",
+                "ratio": r"$N_{\rm tot, " + tex2 + r"}/N_{\rm tot, " + tex1 + r"}$",
             }
         )
+        for mol, tex in zip([self.mol1, self.mol2], [tex1, tex2]):
+            self.var_name_map.update(
+                {
+                    f"log10_Ntot_{mol}": r"$\log_{10} N_{\rm tot, "
+                    + tex
+                    + r"}$ (cm$^{-2}$)",
+                    f"Tex_{mol}": r"$T_{\rm ex, " + tex + r"}$ (K)",
+                    f"CTEX_weights_{mol}": r"$w_{\rm CTEX, " + tex + r"}$",
+                    f"weights_{mol}": r"$w_{\rm " + tex + r"}$",
+                    f"tau_{mol}": r"$\tau_{\rm " + tex + r"}$ (MHz)",
+                    f"tau_total_{mol}": r"$\tau_{\rm tot, " + tex + r"}$ (MHz)",
+                    f"TR_tau_{mol}": r"$T_{R, \rm "
+                    + tex
+                    + r"} \tau_{\rm "
+                    + tex
+                    + r"}$ (K MHz)",
+                }
+            )
+        utils.relabel_data_keys(self.var_name_map, self.data.keys())
         for key in self.data.keys():
-            self.var_name_map[f"noise_{key}"] = r"$\sigma_{\rm " + key + r"}$"
+            self.var_name_map[f"noise_{key}"] = (
+                r"$\sigma_{\rm " + utils.species_tex(key) + r"}$"
+            )
 
     def add_priors(
         self,

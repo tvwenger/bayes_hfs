@@ -15,7 +15,7 @@ import pytensor.tensor as pt
 
 from bayes_spec import BaseModel
 
-from bayes_hfs import physics
+from bayes_hfs import physics, utils
 
 
 class HFSModel(BaseModel):
@@ -78,10 +78,15 @@ class HFSModel(BaseModel):
                 "tau": r"$\tau$ (MHz)",
                 "tau_total": r"$\tau_{\rm tot}$ (MHz)",
                 "TR_tau": r"$T_R \tau$ (K MHz)",
+                "CTEX_weights": r"$w_{\rm CTEX}$",
+                "weights": r"$w$",
             }
         )
+        utils.relabel_data_keys(self.var_name_map, self.data.keys())
         for key in self.data.keys():
-            self.var_name_map[f"noise_{key}"] = r"$\sigma_{\rm " + key + r"}$"
+            self.var_name_map[f"noise_{key}"] = (
+                r"$\sigma_{\rm " + utils.species_tex(key) + r"}$"
+            )
 
     def add_priors(
         self,

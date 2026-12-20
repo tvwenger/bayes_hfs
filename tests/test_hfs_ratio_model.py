@@ -91,6 +91,14 @@ def test_hfs_ratio_model():
     model.add_priors()
     model.add_likelihood()
     assert model._validate()
+    # species labels
+    assert model.var_name_map["ratio"] == r"$N_{\rm tot, {}^{13}CN}/N_{\rm tot, CN}$"
+    assert model.var_name_map["Tex_12CN"] == r"$T_{\rm ex, CN}$ (K)"
+    assert model.var_name_map["baseline_13CN_norm"] == r"$\beta_{\rm {}^{13}CN}$"
+    assert model.var_name_map["ripple_12CN_weight"] == r"$w_{\rm CN}$"
+    assert model.var_name_map["noise_13CN"] == r"$\sigma_{\rm {}^{13}CN}$"
+    for label in model.var_name_map.values():
+        assert "12CN" not in label and "{\\rm 13CN" not in label
     # finite log-probability at the initial point
     point = model.model.initial_point()
     logp = model.model.compile_logp()
