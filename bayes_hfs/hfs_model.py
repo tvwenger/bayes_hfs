@@ -132,7 +132,7 @@ class HFSModel(BaseModel):
             (see `utils.add_CTEX_log_weights`).
             0 (non-centered; `CTEX_log_odds` are standard normal log odds) is best when the data
             constrain the statistical weights poorly (optically thin or nearly CTEX), and 1 (centered;
-            `CTEX_log_odds` are the log statistical weights) is best when the data constrain them
+            `CTEX_log_odds` are the log statistical weights, in zero-sum coordinates) is best when the data constrain them
             well (optically thick with strong anomalies). Only used if CTEX is not assumed.
         **kwargs : Additional keyword arguments passed to `add_baseline_priors`
         """

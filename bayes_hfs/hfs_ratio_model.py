@@ -183,7 +183,7 @@ class HFSRatioModel(BaseModel):
             (see `utils.add_CTEX_log_weights`).
             0 (non-centered; `CTEX_log_odds_{mol1}` are standard normal log odds) is best when the data
             constrain the statistical weights poorly (optically thin or nearly CTEX), and 1 (centered;
-            `CTEX_log_odds_{mol1}` are the log statistical weights) is best when the data constrain them
+            `CTEX_log_odds_{mol1}` are the log statistical weights, in zero-sum coordinates) is best when the data constrain them
             well (optically thick with strong anomalies). Only used if CTEX is not assumed.
         CTEX_centering2 : float, optional
             Centering of the deviations from CTEX of the second species, between 0 and 1, by default 0.0.
@@ -191,7 +191,7 @@ class HFSRatioModel(BaseModel):
             (see `utils.add_CTEX_log_weights`).
             0 (non-centered; `CTEX_log_odds_{mol2}` are standard normal log odds) is best when the data
             constrain the statistical weights poorly (optically thin or nearly CTEX), and 1 (centered;
-            `CTEX_log_odds_{mol2}` are the log statistical weights) is best when the data constrain them
+            `CTEX_log_odds_{mol2}` are the log statistical weights, in zero-sum coordinates) is best when the data constrain them
             well (optically thick with strong anomalies). Only used if CTEX is not assumed.
         **kwargs : Additional keyword arguments passed to `add_baseline_priors`
 

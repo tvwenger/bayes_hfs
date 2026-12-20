@@ -296,6 +296,13 @@ def add_CTEX_log_weights(
     parameter is `u ~ Normal(c * mu, s**c)` and `log_weights = mu + s**(1 - c) * (u - c * mu)`, where
     `c = centering`, `mu = log(CTEX_weights)`, and `s = CTEX_sigma/sqrt(n_states)`.
 
+    The statistical weights are the softmax of the log weights, which does not change if a constant
+    is added to every log weight. With `centering > 0`, that constant would be a free direction that
+    only the prior constrains, and which depends on the CTEX excitation temperature and `CTEX_sigma`,
+    so the chains would wander along it. So for `centering > 0` the free parameter has
+    `n_states - 1` components per cloud: its coordinates in an orthonormal basis of the log weights
+    that sum to zero (dimension `{dims[1]}_zerosum`). The prior on the statistical weights is the same.
+
     Parameters
     ----------
     name : str
@@ -314,7 +321,7 @@ def add_CTEX_log_weights(
     Returns
     -------
     TensorVariable
-        Log statistical weights (shape: clouds, states)
+        Log statistical weights, up to a constant per cloud (shape: clouds, states)
 
     Raises
     ------
@@ -328,7 +335,43 @@ def add_CTEX_log_weights(
     if centering == 0.0:
         log_odds = pm.Normal(name, mu=0.0, sigma=1.0, dims=dims)
         return mu + scale * log_odds
-    if centering == 1.0:
-        return pm.Normal(name, mu=mu, sigma=scale, dims=dims)
-    free = pm.Normal(name, mu=centering * mu, sigma=scale**centering, dims=dims)
-    return mu + scale ** (1.0 - centering) * (free - centering * mu)
+
+    # coordinates in an orthonormal basis of the log weights that sum to zero
+    basis = zerosum_basis(n_states)  # shape: states, states - 1
+    model = pm.modelcontext(None)
+    zerosum_dim = f"{dims[1]}_zerosum"
+    if zerosum_dim not in model.coords:
+        model.add_coord(zerosum_dim, np.arange(n_states - 1))
+    mu_zerosum = pt.dot(mu, basis)  # shape: clouds, states - 1
+    free = pm.Normal(
+        name,
+        mu=centering * mu_zerosum,
+        sigma=scale**centering,
+        dims=[dims[0], zerosum_dim],
+    )
+    log_weights_zerosum = mu_zerosum + scale ** (1.0 - centering) * (
+        free - centering * mu_zerosum
+    )
+    return pt.dot(log_weights_zerosum, basis.T)
+
+
+def zerosum_basis(n: int) -> np.ndarray:
+    """Return an orthonormal basis of the vectors of length `n` whose elements sum to zero (the
+    normalized Helmert contrasts).
+
+    Parameters
+    ----------
+    n : int
+        Vector length
+
+    Returns
+    -------
+    np.ndarray
+        Basis vectors in columns (shape: n, n - 1)
+    """
+    basis = np.zeros((n, n - 1))
+    for k in range(1, n):
+        basis[:k, k - 1] = 1.0
+        basis[k, k - 1] = -float(k)
+        basis[:, k - 1] /= np.sqrt(k * (k + 1.0))
+    return basis
