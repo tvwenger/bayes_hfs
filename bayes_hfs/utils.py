@@ -7,6 +7,10 @@ Trey V. Wenger; tvwenger@gmail.com
 This code is licensed under MIT license (see LICENSE for details)
 """
 
+import re
+
+from typing import Iterable
+
 import numpy as np
 from numpy.polynomial import Polynomial
 
@@ -209,3 +213,60 @@ def calc_one_minus_exp_over_x(x: float, eps: float = 1.0e-3) -> float:
     x_safe = pt.switch(small, 1.0, x)
     series = 1.0 - x / 2.0 + x**2.0 / 6.0
     return pt.switch(small, series, -pt.expm1(-x_safe) / x_safe)
+
+
+# Mass number of the most abundant isotope of common elements. A species name with this
+# mass number before the element is written without it (e.g., "12CN" is "CN").
+_MAIN_ISOTOPES = {"H": 1, "C": 12, "N": 14, "O": 16, "Si": 28, "S": 32}
+
+# A leading mass number followed by an element symbol (e.g., "13CN", "12CN-1")
+_LEADING_ISOTOPE = re.compile(r"^(\d+)([A-Z][a-z]?)")
+
+
+def species_tex(name: str) -> str:
+    """Convert a species name or SpecData key to its TeX representation. A leading
+    mass number becomes a superscript, unless it is the mass number of the most
+    abundant isotope of that element, in which case it is dropped. The result is meant
+    for a roman (``\\rm``) group in math mode, e.g., ``r"$N_{\\rm tot, " +
+    species_tex(name) + r"}$"``.
+
+    e.g., "12CN" becomes "CN", "13CN" becomes "{}^{13}CN", and "12CN-1" becomes "CN-1".
+
+    Parameters
+    ----------
+    name : str
+        Species name or SpecData key
+
+    Returns
+    -------
+    str
+        TeX representation
+    """
+    match = _LEADING_ISOTOPE.match(name)
+    if match is None:
+        return name
+    mass, element = match.groups()
+    rest = name[len(mass) :]
+    if _MAIN_ISOTOPES.get(element) == int(mass):
+        return rest
+    return "{}^{" + mass + "}" + rest
+
+
+def relabel_data_keys(var_name_map: dict, keys: Iterable[str]):
+    """Replace raw SpecData keys in the TeX labels that BaseModel builds for each
+    dataset (e.g., baseline and ripple parameters) with their species_tex()
+    representation. The map is updated in place.
+
+    Parameters
+    ----------
+    var_name_map : dict
+        Map of parameter name to TeX label
+    keys : Iterable[str]
+        SpecData keys
+    """
+    for key in keys:
+        for name in var_name_map:
+            if name.startswith((f"baseline_{key}_", f"ripple_{key}_")):
+                var_name_map[name] = var_name_map[name].replace(
+                    r"{\rm " + key + "}", r"{\rm " + species_tex(key) + "}"
+                )

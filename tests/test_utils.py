@@ -46,3 +46,28 @@ def test_calc_one_minus_exp_over_x():
     assert np.allclose(fv, expected, rtol=1.0e-9)
     assert np.all(np.isfinite(gv))
     assert gv[3] == pytest.approx(-0.5)
+
+
+def test_species_tex():
+    assert utils.species_tex("12CN") == "CN"
+    assert utils.species_tex("13CN") == "{}^{13}CN"
+    assert utils.species_tex("12CN-1") == "CN-1"
+    assert utils.species_tex("13CN-2") == "{}^{13}CN-2"
+    assert utils.species_tex("28SiO") == "SiO"
+    assert utils.species_tex("29SiO") == "{}^{29}SiO"
+    assert utils.species_tex("CN") == "CN"
+    assert utils.species_tex("observation") == "observation"
+
+
+def test_relabel_data_keys():
+    var_name_map = {
+        "baseline_12CN-1_norm": r"$\beta_{\rm 12CN-1}$",
+        "baseline_13CN_norm": r"$\beta_{\rm 13CN}$",
+        "ripple_13CN_weight": r"$w_{\rm 13CN}$",
+        "velocity": r"$V_{\rm LSR}$ (km s$^{-1}$)",
+    }
+    utils.relabel_data_keys(var_name_map, ["12CN-1", "13CN"])
+    assert var_name_map["baseline_12CN-1_norm"] == r"$\beta_{\rm CN-1}$"
+    assert var_name_map["baseline_13CN_norm"] == r"$\beta_{\rm {}^{13}CN}$"
+    assert var_name_map["ripple_13CN_weight"] == r"$w_{\rm {}^{13}CN}$"
+    assert var_name_map["velocity"] == r"$V_{\rm LSR}$ (km s$^{-1}$)"
