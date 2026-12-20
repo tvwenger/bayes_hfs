@@ -139,6 +139,8 @@ class HFSRatioModel(BaseModel):
         assume_CTEX1: bool = True,
         assume_CTEX2: bool = True,
         prior_CTEX_sigma: float = 0.1,
+        CTEX_centering1: float = 0.0,
+        CTEX_centering2: float = 0.0,
         **kwargs,
     ):
         """Add priors and deterministics to the model
@@ -175,6 +177,22 @@ class HFSRatioModel(BaseModel):
             log_odds ~ Normal(mu=0, sigma=1)
             stat_weights ~ softmax(CTEX_stat_weights + CTEX_sigma/sqrt(len(states)) * log_odds)
             where CTEX_stat_weights are derived from Tex.
+        CTEX_centering1 : float, optional
+            Centering of the deviations from CTEX of the first species, between 0 and 1, by default 0.0.
+            It changes the coordinates that the sampler moves in, not the prior
+            (see `utils.add_CTEX_log_weights`).
+            0 (non-centered; `CTEX_log_odds_{mol1}` are standard normal log odds) is best when the data
+            constrain the statistical weights poorly (optically thin or nearly CTEX), and 1 (centered;
+            `CTEX_log_odds_{mol1}` are the log statistical weights) is best when the data constrain them
+            well (optically thick with strong anomalies). Only used if CTEX is not assumed.
+        CTEX_centering2 : float, optional
+            Centering of the deviations from CTEX of the second species, between 0 and 1, by default 0.0.
+            It changes the coordinates that the sampler moves in, not the prior
+            (see `utils.add_CTEX_log_weights`).
+            0 (non-centered; `CTEX_log_odds_{mol2}` are standard normal log odds) is best when the data
+            constrain the statistical weights poorly (optically thin or nearly CTEX), and 1 (centered;
+            `CTEX_log_odds_{mol2}` are the log statistical weights) is best when the data constrain them
+            well (optically thick with strong anomalies). Only used if CTEX is not assumed.
         **kwargs : Additional keyword arguments passed to `add_baseline_priors`
 
         """
@@ -270,24 +288,20 @@ class HFSRatioModel(BaseModel):
                     [N_state_mol1[:, idx] for idx in self.mol1_data["state_l_idx"]]
                 )
             else:
-                # CTEX log odds (shape: clouds, state)
-                CTEX_log_odds_mol1 = pm.Normal(
+                # deviations from CTEX (log statistical weights; shape: clouds, states)
+                log_weights_mol1 = utils.add_CTEX_log_weights(
                     f"CTEX_log_odds_{self.mol1}",
-                    mu=0.0,
-                    sigma=1.0,
-                    dims=["cloud", f"state_{self.mol1}"],
+                    CTEX_weights_mol1,
+                    CTEX_sigma,
+                    len(self.mol1_data["states"]["state"]),
+                    ["cloud", f"state_{self.mol1}"],
+                    centering=CTEX_centering1,
                 )
 
                 # State weights (shape: cloud, state)
                 weights_mol1 = pm.Deterministic(
                     f"weights_{self.mol1}",
-                    pt.special.softmax(
-                        pt.log(CTEX_weights_mol1)
-                        + CTEX_sigma[:, None]
-                        / np.sqrt(len(self.mol1_data["states"]["state"]))
-                        * CTEX_log_odds_mol1,
-                        axis=1,
-                    ),
+                    pt.special.softmax(log_weights_mol1, axis=1),
                     dims=["cloud", f"state_{self.mol1}"],
                 )
 
@@ -390,24 +404,20 @@ class HFSRatioModel(BaseModel):
                     [N_state_mol2[:, idx] for idx in self.mol2_data["state_l_idx"]]
                 )
             else:
-                # CTEX log odds (shape: clouds, state)
-                CTEX_log_odds_mol2 = pm.Normal(
+                # deviations from CTEX (log statistical weights; shape: clouds, states)
+                log_weights_mol2 = utils.add_CTEX_log_weights(
                     f"CTEX_log_odds_{self.mol2}",
-                    mu=0.0,
-                    sigma=1.0,
-                    dims=["cloud", f"state_{self.mol2}"],
+                    CTEX_weights_mol2,
+                    CTEX_sigma,
+                    len(self.mol2_data["states"]["state"]),
+                    ["cloud", f"state_{self.mol2}"],
+                    centering=CTEX_centering2,
                 )
 
                 # State weights (shape: cloud, state)
                 weights_mol2 = pm.Deterministic(
                     f"weights_{self.mol2}",
-                    pt.special.softmax(
-                        pt.log(CTEX_weights_mol2)
-                        + CTEX_sigma[:, None]
-                        / np.sqrt(len(self.mol2_data["states"]["state"]))
-                        * CTEX_log_odds_mol2,
-                        axis=1,
-                    ),
+                    pt.special.softmax(log_weights_mol2, axis=1),
                     dims=["cloud", f"state_{self.mol2}"],
                 )
 

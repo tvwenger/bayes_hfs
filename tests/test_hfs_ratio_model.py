@@ -78,6 +78,22 @@ def test_hfs_ratio_model():
     logp = model.model.compile_logp()
     assert np.isfinite(logp(point))
 
+    # Assume CTEX neither, centered (first species) and partially centered (second species)
+    model = HFSRatioModel(
+        _MOL_DATA_12CN, _MOL_DATA_13CN, mol_keys, data, n_clouds=1, baseline_degree=1
+    )
+    model.add_priors(
+        assume_CTEX1=False,
+        assume_CTEX2=False,
+        CTEX_centering1=1.0,
+        CTEX_centering2=0.5,
+    )
+    model.add_likelihood()
+    assert model._validate()
+    point = model.model.initial_point()
+    logp = model.model.compile_logp()
+    assert np.isfinite(logp(point))
+
     # ripples
     model = HFSRatioModel(
         _MOL_DATA_12CN,
