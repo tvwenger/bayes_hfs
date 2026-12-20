@@ -42,7 +42,7 @@ pip install bayes_hfs
 
 The build takes several minutes. If it fails with `Unable to find libclang`, set `LIBCLANG_PATH` to the directory that contains `libclang` (e.g., `export LIBCLANG_PATH=/usr/lib/llvm-18/lib`) and try again. Once a new version of `nutpie` is released, the `pip install nutpie` step will no longer be necessary. The `graphviz` package provides the Graphviz programs used to visualize models with `model.graph()`.
 
-`bayes_hfs` requires Python 3.12 or later and `bayes_spec` version 2 or later, which requires `pymc` version 6 or later and `arviz` version 1.1 or later. Posterior samples (e.g., `model.trace`) are [`xarray.DataTree`](https://docs.xarray.dev/en/stable/user-guide/hierarchical-data.html) objects. If you need the older `pymc` 5 / `arviz` 0.x stack, install `bayes_hfs<2`.
+`bayes_hfs` requires Python 3.12 or later and `bayes_spec` version 2.1 or later, which requires `pymc` version 6 or later and `arviz` version 1.1 or later. Posterior samples (e.g., `model.trace`) are [`xarray.DataTree`](https://docs.xarray.dev/en/stable/user-guide/hierarchical-data.html) objects. If you need the older `pymc` 5 / `arviz` 0.x stack, install `bayes_hfs<2`.
 
 ## Development Installation
 
