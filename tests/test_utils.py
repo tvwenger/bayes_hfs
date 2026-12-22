@@ -71,3 +71,15 @@ def test_relabel_data_keys():
     assert var_name_map["baseline_13CN_norm"] == r"$\beta_{\rm {}^{13}CN}$"
     assert var_name_map["ripple_13CN_weight"] == r"$w_{\rm {}^{13}CN}$"
     assert var_name_map["velocity"] == r"$V_{\rm LSR}$ (km s$^{-1}$)"
+
+
+def test_zerosum_basis():
+    for n in [2, 7, 14]:
+        basis = utils.zerosum_basis(n)
+        assert basis.shape == (n, n - 1)
+        # orthonormal, and every basis vector sums to zero
+        assert np.allclose(basis.T @ basis, np.eye(n - 1))
+        assert np.allclose(basis.sum(axis=0), 0.0)
+        # the projection onto the basis removes the mean
+        x = np.arange(n, dtype=float) ** 2
+        assert np.allclose(basis @ (basis.T @ x), x - x.mean())
